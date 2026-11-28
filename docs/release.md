@@ -47,10 +47,17 @@ The same certificate and key sign procdeck (its GoReleaser `notarize` block).
 
 0.1.0 and 0.1.1 shipped as `Formula/simdeck.rb`. The release that brought the cask
 removed the formula from the tap and mapped `simdeck` to `kondaurovdev/tap/simdeck`
-in its `tap_migrations.json`: Homebrew (7.0, `update_report/reporter.rb`) then reads
-the formula as migrated to a cask of the same tap, unlinks it and installs the cask on
-the next `brew update`; by hand it is `brew uninstall --formula simdeck && brew install
---cask kondaurovDev/tap/simdeck`.
+in its `tap_migrations.json`: on the next `brew update` Homebrew (7.0,
+`update_report/reporter.rb`) reads the formula as migrated to a cask of the same tap.
+It installs the cask by itself only where that cask is trusted; otherwise it names the
+two commands, and the formula's link stays in the way until the formula goes (seen on
+0.2.0, 2026-11-28):
+
+```sh
+brew trust --cask kondaurovdev/tap/simdeck
+brew uninstall --formula --force simdeck
+brew install --cask kondaurovdev/tap/simdeck
+```
 
 ## npm
 
