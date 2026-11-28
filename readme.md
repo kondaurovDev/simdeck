@@ -44,7 +44,7 @@ warm (a tree read in ~20 ms); it starts on first use and ends when idle.
 
 ```sh
 brew install kondaurovDev/tap/simdeck
-npm i -g simdeck
+npm i -g simdeck-cli
 curl -fsSL https://raw.githubusercontent.com/kondaurovDev/simdeck/main/install.sh | sh
 ```
 

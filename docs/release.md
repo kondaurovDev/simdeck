@@ -8,11 +8,11 @@ A tag `v<version>` on `main` releases (`.github/workflows/release.yml`):
 3. `simdeck-<version>-macos-arm64.tar.gz` (the binary, license, readme) becomes a GitHub
    release;
 4. `npm/build.mjs` assembles the npm package — a Node launcher with the binary
-   beside it, `"os": ["darwin"]`, `"cpu": ["arm64"]` — and publishes it as `simdeck`;
+   beside it, `"os": ["darwin"]`, `"cpu": ["arm64"]` — and publishes it as `simdeck-cli` (`simdeck` on npm is NativeScript's; the command is still `simdeck`);
 5. `packaging/homebrew/simdeck.rb` is filled with the version and the tarball's
    SHA-256 and pushed to `kondaurovDev/homebrew-tap` as `Formula/simdeck.rb`.
 
-Secrets the repository needs: `NPM_TOKEN` (publish rights on `simdeck`) and
+Secrets the repository needs: `NPM_TOKEN` (publish rights on `simdeck-cli`) and
 `HOMEBREW_TAP_TOKEN` (push to the tap). `install.sh` takes the latest release
 into `~/.local/bin` (`SIMDECK_INSTALL_DIR` moves it).
 

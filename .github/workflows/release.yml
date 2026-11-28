@@ -55,6 +55,7 @@ jobs:
           TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
           git clone "https://x-access-token:${TOKEN}@github.com/kondaurovDev/homebrew-tap.git" tap
+          mkdir -p tap/Formula
           sed -e "s/@VERSION@/${{ steps.version.outputs.version }}/g" -e "s/@SHA256@/${{ steps.package.outputs.sha256 }}/g" \
             packaging/homebrew/simdeck.rb > tap/Formula/simdeck.rb
           cd tap
