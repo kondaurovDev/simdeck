@@ -48,8 +48,6 @@ npm i -g simdeck-cli
 curl -fsSL https://raw.githubusercontent.com/kondaurovDev/simdeck/main/install.sh | sh
 ```
 
-(Not published yet — [docs/release.md](docs/release.md).)
-
 ## Status
 
 Early. Works on Xcode 27 / iOS 27; older toolchains are not tried. What is done

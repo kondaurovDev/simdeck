@@ -53,27 +53,25 @@ Shortcuts' search, iOS's «Open in …?» prompt read and cancelled.
 
 In order of use:
 
-1. **Publish.** The `HOMEBREW_TAP_TOKEN` secret, npm's trusted publisher for
-   `simdeck-cli`, and a first tag; the workflows, the formula template,
-   the npm launcher and `install.sh` are ready ([release.md](release.md)). Until
-   then simdeck exists on one Mac only.
-2. **A scenario in one call:** `simdeck run <steps.json>` — taps, typing, waits
+1. **A scenario in one call:** `simdeck run <steps.json>` — taps, typing, waits
    and shots in order, the first failure stopping it with a screenshot — so a
    repeatable check needs no Node script.
-3. **Video:** `simdeck record <file> [--seconds]` over `simctl io recordVideo`,
+2. **Video:** `simdeck record <file> [--seconds]` over `simctl io recordVideo`,
    cropped and scaled like `shot` — a flow shown whole, not as frames.
-4. **A web page in the tree,** for a check that mixes native and web: content
+3. **A web page in the tree,** for a check that mixes native and web: content
    from another process found by hit-testing a grid over what the app's tree
    leaves uncovered, as idb does (Known gaps above). Only when such a check needs
    it; a page alone is `simdeck web`.
-5. **Real devices** over USB (CoreDevice): input, the tree and screenshots on an
+4. **Real devices** over USB (CoreDevice): input, the tree and screenshots on an
    iPhone. Large; only if a check needs the hardware.
-6. **Screenshots compared:** `simdeck diff <before> <after>` — the changed
+5. **Screenshots compared:** `simdeck diff <before> <after>` — the changed
    regions of two folders of shots (garage's `native-tour` before and after a
    refactor) marked on a picture each.
 
 ## Done
 
+- 2026-11-28: 0.1.0 released — GitHub release, `simdeck-cli` on npm (trusted
+  publishing), `kondaurovDev/tap/simdeck`, `install.sh`.
 - 2026-11-28: edge swipes (`swipe --edge`), hardware buttons (`button`: lock,
   siri, volume, home where there is one).
 - 2026-11-28: `shot`, `apps`, `install`, `launch`, `terminate`, `uninstall`,
