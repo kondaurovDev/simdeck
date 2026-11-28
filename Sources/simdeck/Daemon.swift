@@ -129,7 +129,7 @@ enum Daemon {
     posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
     posix_spawn_file_actions_addopen(&actions, 1, log, O_WRONLY | O_CREAT | O_APPEND, 0o644)
     posix_spawn_file_actions_addopen(&actions, 2, log, O_WRONLY | O_CREAT | O_APPEND, 0o644)
-    var argv = [executable, "serve"].map { strdup($0) } + [nil]
+    var argv: [UnsafeMutablePointer<CChar>?] = [executable, "serve"].map { (text: String) in strdup(text) } + [nil]
     defer { argv.forEach { free($0) } }
     var pid: pid_t = 0
     if posix_spawn(&pid, executable, &actions, &attributes, &argv, environ) != 0 {
