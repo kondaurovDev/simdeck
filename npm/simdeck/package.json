@@ -10,7 +10,7 @@
   "author": "Aleksandr Kondaurov",
   "repository": {
     "type": "git",
-    "url": "https://github.com/kondaurovDev/simdeck",
+    "url": "git+https://github.com/kondaurovDev/simdeck.git",
     "directory": "npm/simdeck"
   },
   "bin": { "simdeck": "bin/simdeck.js" },

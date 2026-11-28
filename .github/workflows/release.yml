@@ -44,13 +44,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" dist/simdeck-*-macos-arm64.tar.gz --title "$GITHUB_REF_NAME" --generate-notes
+      # Trusted publishing needs Node 22.14+ and npm 11.5.1+.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       # No npm token: simdeck-cli trusts this workflow (npm trusted publishing over OIDC,
       # hence `id-token: write` above), and provenance comes with it.
       - name: npm
         run: |
           npm install -g npm@latest
           node npm/build.mjs "${{ steps.version.outputs.version }}" dist/simdeck
-          npm publish npm/dist/simdeck --access public --provenance
+          npm publish npm/dist/simdeck --access public
       - name: Homebrew
         env:
           TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
