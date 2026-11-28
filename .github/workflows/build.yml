@@ -1,0 +1,21 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: swift build -c release --arch arm64 --arch x86_64
+      - name: Test
+        run: swift test
+      - name: The binary answers
+        run: |
+          bin=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)
+          "$bin/simdeck" --version
+          lipo -info "$bin/simdeck"

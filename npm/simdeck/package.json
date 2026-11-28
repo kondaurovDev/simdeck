@@ -1,0 +1,20 @@
+{
+  "name": "simdeck",
+  "version": "0.0.0-dev",
+  "private": true,
+  "description": "Drive the iOS simulator from the command line — tap, type, read the screen, drive Safari — for you, a script or a coding agent. One native binary.",
+  "keywords": ["ios", "simulator", "automation", "accessibility", "safari", "cli", "agent"],
+  "homepage": "https://github.com/kondaurovDev/simdeck",
+  "bugs": "https://github.com/kondaurovDev/simdeck/issues",
+  "license": "MIT",
+  "author": "Aleksandr Kondaurov",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kondaurovDev/simdeck",
+    "directory": "npm/simdeck"
+  },
+  "bin": { "simdeck": "bin/simdeck.js" },
+  "files": ["bin"],
+  "os": ["darwin"],
+  "engines": { "node": ">=18" }
+}

@@ -1,0 +1,77 @@
+# simdeck
+
+Drive the iOS simulator from the command line — tap, swipe, type and read the
+screen — for you, a script, or a coding agent. One native binary, nothing else
+to install: it talks to the simulator through the same private frameworks
+Simulator.app uses.
+
+```sh
+simdeck tree                      # what is on screen: role, #identifier, label, centre
+simdeck tap "Sign in"             # by label, #identifier, or what a field holds
+simdeck type "Привет, café 😀"    # any language, into the focused field
+simdeck key enter
+simdeck wait "Welcome" --timeout 10
+simdeck swipe 220 800 220 300     # scroll
+simdeck tree --json               # for a script
+simdeck shot screen.png --max 1600 --crop "#header"
+simdeck install MyApp.app && simdeck launch com.example.myapp
+simdeck open "myapp://settings"   # iOS's «Open in …?» is answered
+simdeck rotate right              # left | right | upside-down | portrait; taps and the tree follow
+simdeck swipe 220 952 220 500 --edge bottom   # home; --edge left is back
+simdeck button lock               # lock, siri, volume-up, volume-down, home
+```
+
+`--device <udid|name>` picks the simulator when more than one is booted.
+`simdeck help` lists every command.
+
+A web app in Safari is driven through its DOM instead — by `data-testid`, text
+or CSS, through the simulator's Web Inspector:
+
+```sh
+simdeck web start http://localhost:3000/ --fresh
+simdeck web type "#email" "you@example.com"
+simdeck web tap "#submit"
+simdeck web wait "text=Welcome"
+simdeck web stop
+```
+
+[docs/web.md](docs/web.md).
+
+Commands run in a background process that keeps the simulators' connections
+warm (a tree read in ~20 ms); it starts on first use and ends when idle.
+
+## Install
+
+```sh
+brew install kondaurovDev/tap/simdeck
+npm i -g simdeck
+curl -fsSL https://raw.githubusercontent.com/kondaurovDev/simdeck/main/install.sh | sh
+```
+
+(Not published yet — [docs/release.md](docs/release.md).)
+
+## Status
+
+Early. Works on Xcode 27 / iOS 27; older toolchains are not tried. What is done
+and what is next: [docs/plan.md](docs/plan.md).
+
+## Build
+
+```sh
+swift build -c release    # .build/release/simdeck
+```
+
+macOS 15+, Xcode installed (`xcode-select -p` names the one used).
+
+## How it works
+
+[docs/architecture.md](docs/architecture.md).
+
+## Credits
+
+The simulator's input wire format and the accessibility bridge follow
+[idb](https://github.com/facebook/idb) by Meta (MIT), which mapped them first.
+
+## License
+
+MIT — [license](license).

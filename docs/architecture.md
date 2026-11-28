@@ -1,0 +1,62 @@
+# How simdeck works
+
+simdeck runs on the Mac, not inside the simulator. A simulated iOS is a set of
+ordinary Mac processes, so it is reached the way Simulator.app reaches it:
+through Apple's private frameworks, opened at run time (`dlopen`) and messaged
+by selector name, never linked — they move between Xcodes.
+
+| Piece                 | Source                         | What it does                                                                                                                                                                                                                                         |
+| --------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Devices               | `SimdeckCore/Simulator.swift`  | CoreSimulator's device set (`SimServiceContext`): the simulators, their state and screen; `lookup:error:` finds a Mach service inside one.                                                                                                            |
+| Input                 | `SimdeckCore/Input.swift`      | Touches and keys to `dtuhidd`, the HID daemon inside the simulator since Xcode 27, over XPC: the service's port from `lookup:error:`, wrapped by `xpc_endpoint_create_mach_port_4sim`, the connection marked `xpc_connection_enable_sim2host_4sim`. |
+| Orientation           | `SimdeckCore/Orientation.swift` | `rotate`: a device-orientation GSEvent on the device's `PurpleWorkspacePort`, as Simulator's Device → Rotate sends; `orientation`: SimulatorKit's `SimDeviceScreen` properties. |
+| Keyboard              | `SimdeckCore/Keyboard.swift`   | Key names and US text (`type --keys`, `key`) to USB HID usages.                                                                                                                                                                                       |
+| Accessibility         | `SimdeckCore/Accessibility.swift` | AccessibilityPlatformTranslation's `AXPTranslator` turns the simulator's accessibility into macOS elements; its delegate carries each request to the device with `-[SimDevice sendAccessibilityRequestAsync:completionQueue:completionHandler:]`.   |
+| Automation session    | `SimdeckCore/AutomationSession.swift` | Xcode's remote automation session to testmanagerd (XCUIAutomation's `XCUIDeviceRemoteAutomationSession`, its connection provider `connectionProviderForSimDevice:`): opened and closed to make freshly launched apps load their accessibility; `type` sends text through its `_XCTD_sendString:keysPerSecond:`. |
+| Safari                | `SimdeckCore/Web/`             | The tab through the Web Inspector socket: sessions, the page scripts, the standing connection — [web.md](web.md).                                                                                                                                      |
+| Daemon                | `simdeck/Daemon.swift`         | `simdeck serve`: one process holding the connections (one `Input` per simulator, the translator, the device set); the CLI sends it each command over `~/Library/Caches/simdeck/daemon.sock` as JSON (arguments, the owner variables, the working directory), starts it on first use, replaces it when the binary is newer, and runs the command itself when it cannot reach it. It ends after 10 min idle. |
+| CLI                   | `simdeck/main.swift`, `Web.swift` | The commands, target matching, text and JSON output.                                                                                                                                                                                                 |
+
+## Input: why dtuhidd
+
+Until Xcode 26 input went through the Indigo channel (`SimDeviceLegacyHIDClient`,
+the messages `IndigoHIDMessageFor*` build). From CoreSimulator 1155.4 (Xcode 27)
+the guest drops Indigo keys and buttons and loses touches on some boots, so
+simdeck speaks only `dtuhidd`: one XPC dictionary per event —
+`messageType` (`IndigoDigitizerEvent`, `IndigoKeyboardButtonEvent`),
+`featureIdentifier` (the service name), `isBarrier`, `payload`. A touch is a
+contact in 0…1 of the screen with a phase (start, position, end); a key is a
+HID usage with state 1 (down) or 2 (up). The daemon is launched on demand, so a
+connection first round-trips a barrier carrying key usage 0, which the guest
+does not see as a key.
+
+## Accessibility: what to expect
+
+- An app launched fresh answers with an empty element until some automation
+  client has asked for its accessibility — a React Native dev client stayed
+  empty for good. When a read comes back empty simdeck opens Xcode's remote
+  automation session once (what UI tests connect through) and closes it: the
+  running apps load their accessibility and keep it. Its `AutomationEnabled`
+  and `ApplicationAccessibilityEnabled` defaults stay as they were. An app
+  launched after that needs the session again; `tree` retries for up to 3 s.
+- A system prompt (`Open in "…"?`, a permission alert) is the frontmost
+  application while it is up, so `tree` and `tap` reach it.
+- When the translator names no frontmost application (Safari on an iPad, a
+  scene beside a hidden window), the app is read by the pid of the element at
+  the screen's centre.
+- The on-screen keyboard is not in the app's tree either; a hit test low on the
+  screen lands on its keys, which is how `keyboard` reads whether it is up. Each
+  `dtuhidd` session registers virtual devices, a keyboard among them, so key
+  presses switch iOS to hardware-keyboard mode; Eject (Consumer usage 0xB8, as
+  an iPad keyboard's key) brings the on-screen keyboard back.
+- A web page is a process of its own and is not in its app's tree; `at` reaches
+  its elements one point at a time.
+- The hit test (`at`, `keyboard`, `web tap --touch`) takes its point in the
+  digitizer's portrait frame, like a touch, and answers with frames as the
+  screen stands; a web page not yet asked for its accessibility answers no hit
+  test until the automation session wakes it.
+- Frames are in points, the top left of the screen as it stands at 0,0: a turned
+  device's tree, like its screenshot, comes upright (Xcode 27). The digitizer
+  takes touches in its portrait frame, so `Input` turns each point by the
+  orientation (`right`: `(y, height − x)` of the portrait screen; `left` the
+  other way; `upside-down` mirrored) — measured by tapping Safari's Tabs button.
