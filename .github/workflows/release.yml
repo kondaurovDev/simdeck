@@ -1,8 +1,8 @@
 name: Release
 
-# A tag v<version> builds the Apple silicon binary, publishes it as a GitHub release, then
-# the npm package and the Homebrew formula from it. One secret: HOMEBREW_TAP_TOKEN (a token
-# that can push to kondaurovDev/homebrew-tap); npm trusts this workflow over OIDC.
+# A tag v<version> builds the Apple silicon binary, signs and notarizes it, publishes it as a
+# GitHub release, then the npm package and the Homebrew cask from it. Secrets and variables:
+# docs/release.md; npm trusts this workflow over OIDC.
 on:
   push:
     tags: ["v*"]
@@ -32,6 +32,42 @@ jobs:
           echo "binary=$(swift build -c release --arch arm64 --show-bin-path)/simdeck" >> "$GITHUB_OUTPUT"
       - name: Test
         run: swift test
+      # Developer ID with the hardened runtime, then Apple's notary: the binary runs under a
+      # cask's quarantine and from a browser download. A bare binary takes no stapled ticket.
+      - name: Sign and notarize
+        env:
+          BINARY: ${{ steps.build.outputs.binary }}
+          SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
+          SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ vars.MACOS_NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ vars.MACOS_NOTARY_ISSUER_ID }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password=$(uuidgen)
+          echo "$SIGN_P12" | base64 --decode > "$RUNNER_TEMP/sign.p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/sign.p12" -P "$SIGN_PASSWORD" -f pkcs12 -k "$keychain" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          codesign --force --options runtime --timestamp --keychain "$keychain" \
+            --sign "Developer ID Application" "$BINARY"
+          codesign --verify --strict --verbose=2 "$BINARY"
+
+          echo "$NOTARY_KEY" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+          ditto -c -k --keepParent "$BINARY" "$RUNNER_TEMP/simdeck.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/simdeck.zip" --key "$RUNNER_TEMP/notary.p8" \
+            --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" --wait --timeout 20m \
+            --output-format json | tee "$RUNNER_TEMP/notary.json"
+          status=$(jq -r .status "$RUNNER_TEMP/notary.json")
+          if [ "$status" != "Accepted" ]; then
+            xcrun notarytool log "$(jq -r .id "$RUNNER_TEMP/notary.json")" --key "$RUNNER_TEMP/notary.p8" \
+              --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" || true
+            echo "notarization: $status" && exit 1
+          fi
+          security delete-keychain "$keychain"
       - name: Package
         id: package
         run: |
@@ -60,12 +96,17 @@ jobs:
           TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
           git clone "https://x-access-token:${TOKEN}@github.com/kondaurovDev/homebrew-tap.git" tap
-          mkdir -p tap/Formula
+          mkdir -p tap/Casks
           sed -e "s/@VERSION@/${{ steps.version.outputs.version }}/g" -e "s/@SHA256@/${{ steps.package.outputs.sha256 }}/g" \
-            packaging/homebrew/simdeck.rb > tap/Formula/simdeck.rb
+            packaging/homebrew/simdeck.cask.rb > tap/Casks/simdeck.rb
           cd tap
+          # 0.1.x was a formula: `brew update` moves its installs onto the cask (tap_migrations).
+          git rm -q --ignore-unmatch Formula/simdeck.rb
+          [ -f tap_migrations.json ] || echo '{}' > tap_migrations.json
+          jq --sort-keys '. + {"simdeck": "kondaurovdev/tap/simdeck"}' tap_migrations.json > migrations.tmp
+          mv migrations.tmp tap_migrations.json
           git config user.name "simdeck release"
           git config user.email "noreply@github.com"
-          git add Formula/simdeck.rb
+          git add Casks/simdeck.rb tap_migrations.json
           git commit -m "simdeck ${{ steps.version.outputs.version }}"
           git push
