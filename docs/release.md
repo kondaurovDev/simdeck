@@ -18,7 +18,9 @@ OIDC, set on npmjs.com under the package's Settings → Trusted Publisher, or
 `npm trust list simdeck-cli` shows it). The trusted publisher must allow `npm publish`
 — new ones allow only `npm stage` — its fields are exact and case-sensitive
 (`release.yml`), `repository.url` in `npm/simdeck/package.json` must name this
-repository, and a new trusted publisher expires unless a publish uses it within 2 days. The one repository secret is
+repository, and a new trusted publisher expires unless a publish uses it within 2 days.
+`publishConfig.provenance` makes a publish without provenance fail instead of
+slipping through (as 0.1.0 did, published while the repository was private). The one repository secret is
 `HOMEBREW_TAP_TOKEN`, a token with contents write access to the tap. `install.sh` takes the latest release
 into `~/.local/bin` (`SIMDECK_INSTALL_DIR` moves it).
 

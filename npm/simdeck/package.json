@@ -17,5 +17,6 @@
   "files": ["bin"],
   "os": ["darwin"],
   "cpu": ["arm64"],
-  "engines": { "node": ">=18" }
+  "engines": { "node": ">=18" },
+  "publishConfig": { "access": "public", "provenance": true }
 }
