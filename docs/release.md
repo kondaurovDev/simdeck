@@ -12,8 +12,11 @@ A tag `v<version>` on `main` releases (`.github/workflows/release.yml`):
 5. `packaging/homebrew/simdeck.rb` is filled with the version and the tarball's
    SHA-256 and pushed to `kondaurovDev/homebrew-tap` as `Formula/simdeck.rb`.
 
-Secrets the repository needs: `NPM_TOKEN` (publish rights on `simdeck-cli`) and
-`HOMEBREW_TAP_TOKEN` (push to the tap). `install.sh` takes the latest release
+npm needs no secret: `simdeck-cli` trusts this workflow (npm trusted publishing over
+OIDC, set on npmjs.com under the package's Settings → Trusted Publisher, or
+`npm trust github simdeck-cli --file release.yml --repo kondaurovDev/simdeck`;
+`npm trust list simdeck-cli` shows it). The one repository secret is
+`HOMEBREW_TAP_TOKEN`, a token with contents write access to the tap. `install.sh` takes the latest release
 into `~/.local/bin` (`SIMDECK_INSTALL_DIR` moves it).
 
 Apple silicon only: simdeck works with Xcode 27's private frameworks, and the Macs

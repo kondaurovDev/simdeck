@@ -1,14 +1,15 @@
 name: Release
 
 # A tag v<version> builds the Apple silicon binary, publishes it as a GitHub release, then
-# the npm package and the Homebrew formula from it. Secrets: NPM_TOKEN, HOMEBREW_TAP_TOKEN
-# (a token that can push to kondaurovDev/homebrew-tap).
+# the npm package and the Homebrew formula from it. One secret: HOMEBREW_TAP_TOKEN (a token
+# that can push to kondaurovDev/homebrew-tap); npm trusts this workflow over OIDC.
 on:
   push:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: write # the GitHub release
+  id-token: write # npm trusted publishing and provenance
 
 jobs:
   release:
@@ -43,13 +44,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" dist/simdeck-*-macos-arm64.tar.gz --title "$GITHUB_REF_NAME" --generate-notes
+      # No npm token: simdeck-cli trusts this workflow (npm trusted publishing over OIDC,
+      # hence `id-token: write` above), and provenance comes with it.
       - name: npm
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
+          npm install -g npm@latest
           node npm/build.mjs "${{ steps.version.outputs.version }}" dist/simdeck
-          echo "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}" > ~/.npmrc
-          npm publish npm/dist/simdeck --access public
+          npm publish npm/dist/simdeck --access public --provenance
       - name: Homebrew
         env:
           TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}

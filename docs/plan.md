@@ -53,8 +53,8 @@ Shortcuts' search, iOS's «Open in …?» prompt read and cancelled.
 
 In order of use:
 
-1. **Publish.** The GitHub repository, its secrets (`NPM_TOKEN`,
-   `HOMEBREW_TAP_TOKEN`) and a first tag; the workflows, the formula template,
+1. **Publish.** The `HOMEBREW_TAP_TOKEN` secret, npm's trusted publisher for
+   `simdeck-cli`, and a first tag; the workflows, the formula template,
    the npm launcher and `install.sh` are ready ([release.md](release.md)). Until
    then simdeck exists on one Mac only.
 2. **A scenario in one call:** `simdeck run <steps.json>` — taps, typing, waits
