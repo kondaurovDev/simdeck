@@ -7,15 +7,21 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      # The image's default Xcode lags; simdeck is built and checked on the newest.
+      - name: Newest Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          xcodebuild -version
+          swift --version
       - name: Build
-        run: swift build -c release --arch arm64 --arch x86_64
+        run: swift build -c release --arch arm64
       - name: Test
         run: swift test
       - name: The binary answers
         run: |
-          bin=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)
+          bin=$(swift build -c release --arch arm64 --show-bin-path)
           "$bin/simdeck" --version
           lipo -info "$bin/simdeck"

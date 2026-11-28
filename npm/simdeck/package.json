@@ -16,5 +16,6 @@
   "bin": { "simdeck": "bin/simdeck.js" },
   "files": ["bin"],
   "os": ["darwin"],
+  "cpu": ["arm64"],
   "engines": { "node": ">=18" }
 }

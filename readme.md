@@ -61,7 +61,7 @@ and what is next: [docs/plan.md](docs/plan.md).
 swift build -c release    # .build/release/simdeck
 ```
 
-macOS 15+, Xcode installed (`xcode-select -p` names the one used).
+An Apple silicon Mac, Xcode installed (`xcode-select -p` names the one used).
 
 ## How it works
 

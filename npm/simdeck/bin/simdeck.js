@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Runs the universal macOS binary shipped beside this launcher.
+// Runs the Apple silicon binary shipped beside this launcher.
 const { spawnSync } = require("node:child_process")
 const path = require("node:path")
 

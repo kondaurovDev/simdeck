@@ -1,5 +1,5 @@
 // Assembles the npm package of a release: node npm/build.mjs <version> <simdeck binary>
-// writes npm/dist/simdeck — the launcher and the universal binary beside it.
+// writes npm/dist/simdeck — the launcher and the Apple silicon binary beside it.
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import * as path from "node:path"
 

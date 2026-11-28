@@ -1,6 +1,6 @@
 name: Release
 
-# A tag v<version> builds the universal binary, publishes it as a GitHub release, then
+# A tag v<version> builds the Apple silicon binary, publishes it as a GitHub release, then
 # the npm package and the Homebrew formula from it. Secrets: NPM_TOKEN, HOMEBREW_TAP_TOKEN
 # (a token that can push to kondaurovDev/homebrew-tap).
 on:
@@ -12,30 +12,37 @@ permissions:
 
 jobs:
   release:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - name: Newest Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          xcodebuild -version
       - name: Version
         id: version
         run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
       - name: Stamp the version
         run: sed -i '' "s/0.0.0-dev/${{ steps.version.outputs.version }}/" Sources/simdeck/Version.swift
       - name: Build
-        run: swift build -c release --arch arm64 --arch x86_64
+        id: build
+        run: |
+          swift build -c release --arch arm64
+          echo "binary=$(swift build -c release --arch arm64 --show-bin-path)/simdeck" >> "$GITHUB_OUTPUT"
       - name: Test
         run: swift test
       - name: Package
         id: package
         run: |
-          bin=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)
           mkdir -p dist
-          cp "$bin/simdeck" license readme.md dist/
-          tar -czf "dist/simdeck-${{ steps.version.outputs.version }}-macos.tar.gz" -C dist simdeck license readme.md
-          echo "sha256=$(shasum -a 256 dist/simdeck-*-macos.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          cp "${{ steps.build.outputs.binary }}" dist/simdeck
+          cp license readme.md dist/
+          tar -czf "dist/simdeck-${{ steps.version.outputs.version }}-macos-arm64.tar.gz" -C dist simdeck license readme.md
+          echo "sha256=$(shasum -a 256 dist/simdeck-*-macos-arm64.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/simdeck-*-macos.tar.gz --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/simdeck-*-macos-arm64.tar.gz --title "$GITHUB_REF_NAME" --generate-notes
       - name: npm
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

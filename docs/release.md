@@ -3,11 +3,12 @@
 A tag `v<version>` on `main` releases (`.github/workflows/release.yml`):
 
 1. the version is stamped into `Sources/simdeck/Version.swift`;
-2. the universal binary (arm64 + x86_64) is built and the tests run;
-3. `simdeck-<version>-macos.tar.gz` (the binary, license, readme) becomes a GitHub
+2. the binary is built for Apple silicon (arm64) with the newest Xcode on the image,
+   and the tests run;
+3. `simdeck-<version>-macos-arm64.tar.gz` (the binary, license, readme) becomes a GitHub
    release;
 4. `npm/build.mjs` assembles the npm package — a Node launcher with the binary
-   beside it, `"os": ["darwin"]` — and publishes it as `simdeck`;
+   beside it, `"os": ["darwin"]`, `"cpu": ["arm64"]` — and publishes it as `simdeck`;
 5. `packaging/homebrew/simdeck.rb` is filled with the version and the tarball's
    SHA-256 and pushed to `kondaurovDev/homebrew-tap` as `Formula/simdeck.rb`.
 
@@ -15,7 +16,9 @@ Secrets the repository needs: `NPM_TOKEN` (publish rights on `simdeck`) and
 `HOMEBREW_TAP_TOKEN` (push to the tap). `install.sh` takes the latest release
 into `~/.local/bin` (`SIMDECK_INSTALL_DIR` moves it).
 
-CI (`build.yml`) builds and tests on every push. It cannot drive a simulator of
+Apple silicon only: simdeck works with Xcode 27's private frameworks, and the Macs
+that run it are Apple silicon — macOS 26 was Intel's last. CI (`build.yml`) builds
+and tests on every push, on the image's newest Xcode. It cannot drive a simulator of
 the Xcode simdeck is checked on — GitHub's macOS images lag Xcode betas — so a
 release is first checked by hand on the newest Xcode: `simdeck tree`, `tap`,
 `type`, `web start`.
