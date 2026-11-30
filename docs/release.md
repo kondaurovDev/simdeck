@@ -1,6 +1,14 @@
 # Releasing
 
-A tag `v<version>` on `main` releases (`.github/workflows/release.yml`):
+An annotated tag `v<version>` on `main` releases (`.github/workflows/release.yml`). Its
+message is the release notes, for the people who use simdeck, in Markdown; git drops
+lines that start with `#` (headings) unless told not to:
+
+```sh
+git tag -a v<version> --cleanup=verbatim -F notes.md
+```
+
+The workflow refuses a lightweight tag. Then:
 
 1. the version is stamped into `Sources/simdeck/Version.swift`;
 2. the binary is built for Apple silicon (arm64) with the newest Xcode on the image,

@@ -153,7 +153,7 @@ extension Simulator {
   public func cleanStatusBar(time: String) throws {
     try Apps.simctl([
       "status_bar", udid, "override", "--time", time, "--dataNetwork", "wifi", "--wifiMode", "active",
-      "--wifiBars", "3", "--cellularMode", "active", "--cellularBars", "4", "--batteryState", "charged",
+      "--wifiBars", "3", "--cellularMode", "active", "--cellularBars", "4", "--batteryState", "discharging",
       "--batteryLevel", "100",
     ])
   }

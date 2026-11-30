@@ -23,6 +23,14 @@ jobs:
       - name: Version
         id: version
         run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      # The release's notes are the tag's message. The checkout leaves a lightweight tag in its
+      # place, whose notes would be a commit's message: the annotated one is fetched.
+      - name: The tag's message
+        run: |
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          if [ "$(git cat-file -t "$GITHUB_REF_NAME")" != tag ]; then
+            echo "$GITHUB_REF_NAME is not an annotated tag: its message is the release notes" && exit 1
+          fi
       - name: Stamp the version
         run: sed -i '' "s/0.0.0-dev/${{ steps.version.outputs.version }}/" Sources/simdeck/Version.swift
       - name: Build
@@ -79,7 +87,7 @@ jobs:
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/simdeck-*-macos-arm64.tar.gz --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/simdeck-*-macos-arm64.tar.gz --title "$GITHUB_REF_NAME" --notes-from-tag
       # Trusted publishing needs Node 22.14+ and npm 11.5.1+.
       - uses: actions/setup-node@v4
         with:
