@@ -70,6 +70,10 @@ In order of use:
 
 ## Done
 
+- 2026-11-30: `permission`, `alert`, `push`, `location`, `logs`, `container`,
+  `media`, `clipboard`, `status-bar`, `biometrics`, `boot`, `shutdown`, `erase`,
+  `clone` — checked on an iPhone 17 simulator, iOS 27.2 (`clipboard set` only with
+  the pasteboard following the Mac's, where it refuses).
 - 2026-11-28: 0.1.0 released — GitHub release, `simdeck-cli` on npm (trusted
   publishing), `kondaurovDev/tap/simdeck`, `install.sh`.
 - 2026-11-28: edge swipes (`swipe --edge`), hardware buttons (`button`: lock,

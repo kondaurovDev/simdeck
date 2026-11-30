@@ -14,6 +14,7 @@ by selector name, never linked — they move between Xcodes.
 | Accessibility         | `SimdeckCore/Accessibility.swift` | AccessibilityPlatformTranslation's `AXPTranslator` turns the simulator's accessibility into macOS elements; its delegate carries each request to the device with `-[SimDevice sendAccessibilityRequestAsync:completionQueue:completionHandler:]`.   |
 | Automation session    | `SimdeckCore/AutomationSession.swift` | Xcode's remote automation session to testmanagerd (XCUIAutomation's `XCUIDeviceRemoteAutomationSession`, its connection provider `connectionProviderForSimDevice:`): opened and closed to make freshly launched apps load their accessibility; `type` sends text through its `_XCTD_sendString:keysPerSecond:`. |
 | Safari                | `SimdeckCore/Web/`             | The tab through the Web Inspector socket: sessions, the page scripts, the standing connection — [web.md](web.md).                                                                                                                                      |
+| System                | `SimdeckCore/System.swift`     | Permissions, pushes, location, logs, containers, media, the pasteboard, the status bar, booting and erasing: `simctl`. Face ID / Touch ID: the Darwin notifications Simulator's menu posts, sent with `notifyutil` inside the simulator. System prompts: the blank-named frontmost app's buttons. |
 | Daemon                | `simdeck/Daemon.swift`         | `simdeck serve`: one process holding the connections (one `Input` per simulator, the translator, the device set); the CLI sends it each command over `~/Library/Caches/simdeck/daemon.sock` as JSON (arguments, the owner variables, the working directory), starts it on first use, replaces it when the binary is newer, and runs the command itself when it cannot reach it. It ends after 10 min idle. |
 | CLI                   | `simdeck/main.swift`, `Web.swift` | The commands, target matching, text and JSON output.                                                                                                                                                                                                 |
 
@@ -60,3 +61,18 @@ does not see as a key.
   takes touches in its portrait frame, so `Input` turns each point by the
   orientation (`right`: `(y, height − x)` of the portrait screen; `left` the
   other way; `upside-down` mirrored) — measured by tapping Safari's Tabs button.
+
+## The simulator around the app
+
+- `simctl privacy` takes `camera`, which its help does not list; it refuses
+  `notifications` (SpringBoard keeps them, not TCC), so those go through the
+  app's prompt and `alert accept`.
+- A push to an app that was refused notifications is an error, not silence.
+- `alert` knows the English buttons only.
+- `logs` leaves out Apple's subsystems (`--all` keeps them). `print` goes to
+  stdout, never to the log.
+- The pasteboard may follow the Mac's (`PasteboardAutomaticSync`), which then
+  overwrites what `clipboard set` writes: the set is read back and fails, and
+  `get` does not print what equals the Mac's clipboard.
+- `boot`, `shutdown`, `erase` and `clone` need `--device`; `erase` and `clone`
+  take only a simulator that is shut down.

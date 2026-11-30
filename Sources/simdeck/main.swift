@@ -30,6 +30,20 @@ let usage = """
     simdeck terminate <bundle-id>        quit it
     simdeck uninstall <bundle-id>        remove it
     simdeck open <url>                   open a link; iOS's «Open in …?» is answered
+
+    simdeck permission <grant|revoke|reset> <service> <bundle-id>   camera, location, photos, … (not notifications)
+    simdeck alert [accept|dismiss]       the system prompt on screen: its text and buttons, or answered
+    simdeck push <bundle-id> <file.json> | --title <t> [--body <b>]   a push notification
+    simdeck location <lat,lon> | route <lat,lon>… [--speed m/s] | run <scenario> | list | clear
+    simdeck logs <bundle-id>             the app's log (--last 5m, --errors, --all with Apple's, --follow)
+    simdeck container <bundle-id> [app|data|groups]   its folder on the Mac
+    simdeck media <file>…                photos, videos, contacts into the library
+    simdeck clipboard get | set <text>   the simulator's pasteboard, unless the Mac's is synced into it
+    simdeck status-bar clean | clear     9:41, full bars and battery (--time), or the real one
+    simdeck biometrics <enroll|unenroll|match|fail>   Face ID / Touch ID
+    simdeck boot | shutdown | erase      of --device; erase only a simulator that is shut down
+    simdeck clone <new name>             of --device, shut down
+
     simdeck web …                        Safari through its DOM — simdeck web help
 
   The quick commands (tree, tap, swipe, key, …) run in a background process (simdeck
@@ -52,7 +66,8 @@ struct Arguments {
   var flags: Set<String> = []
 
   init(_ raw: [String]) throws {
-    let valued: Set<String> = ["--device", "--nth", "--hold", "--duration", "--timeout", "--max", "--crop", "--edge", "--as", "--into"]
+    let valued: Set<String> = ["--device", "--nth", "--hold", "--duration", "--timeout", "--max", "--crop", "--edge", "--as", "--into",
+      "--title", "--body", "--last", "--time", "--speed"]
     var rest = raw[...]
     while let argument = rest.popFirst() {
       if valued.contains(argument) {
@@ -136,6 +151,7 @@ func run(_ arguments: Arguments) throws {
     return
   }
   let simulator = try Simulator.find(arguments.options["--device"])
+  if try runSystem(command, Array(rest), arguments, on: simulator) { return }
   switch command {
   case "screen":
     struct Screen: Encodable { let width, height, scale: Double; let orientation: String }

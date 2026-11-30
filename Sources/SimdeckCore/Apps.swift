@@ -11,6 +11,7 @@ public struct InstalledApp: Codable {
 /// Installing, launching and opening, through `simctl` — Xcode's own tool, always there
 /// beside the frameworks simdeck opens.
 public enum Apps {
+  @discardableResult
   static func simctl(_ arguments: [String]) throws -> String {
     try Shell.run("/usr/bin/xcrun", ["simctl"] + arguments)
   }

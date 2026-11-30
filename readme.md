@@ -21,6 +21,21 @@ simdeck swipe 220 952 220 500 --edge bottom   # home; --edge left is back
 simdeck button lock               # lock, siri, volume-up, volume-down, home
 ```
 
+The simulator around the app:
+
+```sh
+simdeck permission grant camera com.example.myapp   # no prompt; notifications only through one
+simdeck alert accept              # the system prompt on screen (English), or dismiss
+simdeck push com.example.myapp --title "Hi" --body "There"   # or a JSON file
+simdeck location 55.75,37.61      # or route, run <scenario>, list, clear
+simdeck logs com.example.myapp --last 2m --errors   # --follow to stream
+simdeck biometrics enroll && simdeck biometrics match   # Face ID / Touch ID; fail
+simdeck container com.example.myapp   # its data folder on the Mac
+simdeck media photo.png
+simdeck status-bar clean          # 9:41, full bars; clear brings the real one back
+simdeck clone "Copy" --device "iPhone 18"   # boot, shutdown, erase too
+```
+
 `--device <udid|name>` picks the simulator when more than one is booted.
 `simdeck help` lists every command.
 

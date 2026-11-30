@@ -91,7 +91,7 @@ final class UnixSocket {
 
 enum Shell {
   @discardableResult
-  static func run(_ executable: String, _ arguments: [String]) throws -> String {
+  static func run(_ executable: String, _ arguments: [String], input: Data? = nil) throws -> String {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: executable)
     process.arguments = arguments
@@ -99,7 +99,13 @@ enum Shell {
     let errors = Pipe()
     process.standardOutput = output
     process.standardError = errors
+    let stdin = input.map { _ in Pipe() }
+    if let stdin { process.standardInput = stdin }
     try process.run()
+    if let input, let stdin {
+      stdin.fileHandleForWriting.write(input)
+      try? stdin.fileHandleForWriting.close()
+    }
     let data = output.fileHandleForReading.readDataToEndOfFile()
     let failure = errors.fileHandleForReading.readDataToEndOfFile()
     process.waitUntilExit()
