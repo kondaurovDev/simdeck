@@ -67,7 +67,8 @@ does not see as a key.
 - `simctl privacy` takes `camera`, which its help does not list; it refuses
   `notifications` (SpringBoard keeps them, not TCC), so those go through the
   app's prompt and `alert accept`.
-- A push to an app that was refused notifications is an error, not silence.
+- A push to an app not allowed notifications is reported as an error (simctl: «Source
+  is not authorized»), though an app on screen may have received it.
 - `alert` knows the English buttons only.
 - `logs` leaves out Apple's subsystems (`--all` keeps them). `print` goes to
   stdout, never to the log.
