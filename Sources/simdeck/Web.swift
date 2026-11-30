@@ -2,9 +2,11 @@ import Foundation
 import SimdeckCore
 
 let webUsage = """
-  simdeck web — Safari in the simulator, driven through its DOM (the Web Inspector)
+  simdeck web — Safari (or an app's web view) in the simulator, driven through its DOM (the Web Inspector)
 
     simdeck web start [url] [--fresh]    take the tab on screen (send it to url); --fresh clears cookies and storage
+    simdeck web start --app <bundle-id>  the web view that app shows (isInspectable = true); the rest is the same
+    simdeck web tree                     what is on the page: role, target, text, value, state (--json)
     simdeck web open <url|/path>         navigate; a path is on the page's origin
     simdeck web tap <target>             scroll into view and click; --touch: a real touch on it
     simdeck web type <target> <text>     append to a field; the value is read back
@@ -60,7 +62,12 @@ func runWeb(_ arguments: Arguments) throws {
     guard rest.count <= 1 else { throw SimdeckError("web start [url] [--fresh]") }
     let url = rest.first
     let started = try WebSession.start(
-      url: url, device: arguments.options["--device"], fresh: arguments.flags.contains("--fresh"))
+      url: url, device: arguments.options["--device"], fresh: arguments.flags.contains("--fresh"),
+      app: arguments.options["--app"])
+    if let app = arguments.options["--app"] {
+      emit("a web view session in \(app) on \(started.udid)\(url.map { ", at \($0)" } ?? "")")
+      return
+    }
     emit(
       "a Safari session on \(started.udid), in \(started.reused ? "the tab on screen" : "a new tab")\(url.map { ", at \($0)" } ?? "")")
   case "stop":
@@ -68,6 +75,11 @@ func runWeb(_ arguments: Arguments) throws {
     emit("stopped")
   case "open":
     emit("opened \(try WebSession.current().open(try target(1, "open <url|/path>")))")
+  case "tree":
+    guard rest.isEmpty else { throw SimdeckError("web tree") }
+    let nodes = try WebSession.current().tree()
+    if json { return try printJSON(nodes) }
+    for node in nodes { emit(describe(node)) }
   case "url":
     emit(try WebSession.current().url())
   case "tap":
@@ -137,4 +149,13 @@ func runWeb(_ arguments: Arguments) throws {
   default:
     throw SimdeckError("no web command \(command) — simdeck web help")
   }
+}
+
+func describe(_ node: WebSession.Node) -> String {
+  var parts = [node.role]
+  if let target = node.target { parts.append(target + (node.nth > 0 ? " --nth \(node.nth)" : "")) }
+  if !node.text.isEmpty { parts.append(node.text.debugDescription) }
+  if let value = node.value { parts.append("= \(value.debugDescription)") }
+  if !node.states.isEmpty { parts.append("[\(node.states.joined(separator: ", "))]") }
+  return String(repeating: "  ", count: node.depth) + parts.joined(separator: " ")
 }

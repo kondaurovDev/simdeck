@@ -70,6 +70,8 @@ In order of use:
 
 ## Done
 
+- 2026-11-30: `web tree` and `web start --app <bundle-id>` (an app's WKWebView) —
+  checked on an iPhone 17 simulator, iOS 27.2.
 - 2026-11-30: `permission`, `alert`, `push`, `location`, `logs`, `container`,
   `media`, `clipboard`, `status-bar`, `biometrics`, `boot`, `shutdown`, `erase`,
   `clone` — checked on an iPhone 17 simulator, iOS 27.2 (`clipboard set` only with

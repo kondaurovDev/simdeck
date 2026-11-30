@@ -44,12 +44,14 @@ or CSS, through the simulator's Web Inspector:
 
 ```sh
 simdeck web start http://localhost:3000/ --fresh
+simdeck web tree                  # what is on the page, with the targets to use
 simdeck web type "#email" "you@example.com"
 simdeck web tap "#submit"
 simdeck web wait "text=Welcome"
 simdeck web stop
 ```
 
+An app's own web view is driven the same way: `simdeck web start --app <bundle-id>`.
 [docs/web.md](docs/web.md).
 
 Commands run in a background process that keeps the simulators' connections

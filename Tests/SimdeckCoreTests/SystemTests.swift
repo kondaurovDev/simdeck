@@ -22,3 +22,10 @@ import Testing
     #expect(String(decoding: data, as: UTF8.self) == #"{"aps":{"alert":{"title":"Hi"}}}"#)
   }
 }
+
+@Suite struct WebAppTests {
+  @Test func pidOfALaunch() {
+    #expect(WebInspector.App.parsePid("dev.simdeck.probe: 78852\n") == 78852)
+    #expect(WebInspector.App.parsePid("") == nil)
+  }
+}

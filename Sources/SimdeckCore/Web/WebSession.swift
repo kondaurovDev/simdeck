@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-/// A Safari tab in a simulator, driven through its DOM across many CLI calls: the session's
+/// A Safari tab in a simulator (or an app's web view), driven through its DOM across many CLI calls: the session's
 /// device and tab live in a state file per owner (`SIMDECK_OWNER`, else the Claude Code
 /// session, else "local"), so two agents drive two simulators and never one tab.
 public final class WebSession {
@@ -15,6 +15,8 @@ public final class WebSession {
     var udid: String
     var page: Int
     var holder: Int32?
+    /// The app whose web view it is; nil for Safari.
+    var app: WebInspector.App?
   }
 
   static var owner: String {
@@ -151,19 +153,27 @@ public final class WebSession {
   /// A tab to drive, always the one on screen: whichever Safari shows, sent to `url`; a
   /// tab is opened only when none is shown — a tab cannot be closed from the inspector, so
   /// one per check would pile up. `fresh` clears cookies and the origin's storage.
-  public static func start(url: String?, device pick: String?, fresh: Bool) throws -> (
+  ///
+  /// With `app`, the web view that app shows: one it has or shows within a few seconds.
+  public static func start(url: String?, device pick: String?, fresh: Bool, app bundle: String? = nil) throws -> (
     reused: Bool, udid: String
   ) {
     let udid = try freeDevice(pick).udid
+    let app = try bundle.map { try WebInspector.App.launch($0, on: udid) }
     release(readState()?.holder)
     try? FileManager.default.removeItem(at: stateFile)
     let holder = try spawnHolder(udid)
-    let inspector = try WebInspector.connect(udid)
+    var kept = false
+    defer { if !kept { release(holder) } }
+    let inspector = try WebInspector.connect(udid, app: app)
     let tabs = try inspector.pages()
-    _ = try? Shell.run("/usr/bin/xcrun", ["simctl", "launch", udid, WebInspector.safariBundle])
-    var page = tabInFront(inspector, tabs)
+    if app == nil { _ = try? Shell.run("/usr/bin/xcrun", ["simctl", "launch", udid, WebInspector.safariBundle]) }
+    var page = try app == nil ? tabInFront(inspector, tabs) : webViewInFront(inspector)
     let reused = page != nil
     if page == nil {
+      if let app {
+        throw SimdeckError("\(app.bundle) shows no inspectable web view (isInspectable = true, on screen)")
+      }
       guard let url else { throw SimdeckError("no Safari tab is on screen — start with a URL") }
       let before = Set(tabs.map(\.id))
       try Shell.run("/usr/bin/xcrun", ["simctl", "openurl", udid, url])
@@ -171,15 +181,18 @@ public final class WebSession {
       try inspector.attach(opened)
       page = opened
     }
-    try writeState(State(udid: udid, page: page!, holder: holder))
+    try writeState(State(udid: udid, page: page!, holder: holder, app: app))
+    kept = true
     let session = WebSession(inspector: inspector, udid: udid)
     if reused, let url {
       try session.navigate("location.assign(\(jsonString(url)))", url: url)
     } else {
-      try session.navigated()
+      try session.navigated(blank: app != nil)
     }
     if !session.inFront(within: 3) {
-      throw SimdeckError("the session's tab is not on screen (Safari in the background, another tab in front?)")
+      throw SimdeckError(app == nil
+          ? "the session's tab is not on screen (Safari in the background, another tab in front?)"
+          : "the session's web view is not on screen (the app in the background?)")
     }
     if fresh { try session.clearProfile() }
     return (reused, udid)
@@ -196,7 +209,7 @@ public final class WebSession {
       try writeState(state)
     }
     try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: stateFile.path)
-    let inspector = try WebInspector.connect(state.udid)
+    let inspector = try WebInspector.connect(state.udid, app: state.app)
     try inspector.attach(state.page)
     return WebSession(inspector: inspector, udid: state.udid)
   }
@@ -208,13 +221,23 @@ public final class WebSession {
   }
 
   // Safari just launched comes to the front a moment later, every tab hidden until then.
-  private static func tabInFront(_ inspector: WebInspector, _ tabs: [WebPage]) -> Int? {
-    let deadline = Date().addingTimeInterval(3)
+  private static func tabInFront(_ inspector: WebInspector, _ tabs: [WebPage], within seconds: TimeInterval = 3) -> Int? {
+    let deadline = Date().addingTimeInterval(seconds)
     repeat {
       for tab in tabs.sorted(by: { $0.id > $1.id }) {
         guard (try? inspector.attach(tab.id)) != nil else { continue }
         if WebSession(inspector: inspector, udid: "").inFront() { return tab.id }
       }
+      Thread.sleep(forTimeInterval: 0.3)
+    } while Date() < deadline
+    return nil
+  }
+
+  // An app's screen with the web view may come a moment after its launch.
+  private static func webViewInFront(_ inspector: WebInspector) throws -> Int? {
+    let deadline = Date().addingTimeInterval(8)
+    repeat {
+      if let page = tabInFront(inspector, try inspector.pages(), within: 0) { return page }
       Thread.sleep(forTimeInterval: 0.3)
     } while Date() < deadline
     return nil
@@ -275,7 +298,7 @@ public final class WebSession {
   // the one asked for.
   static let mark = "__simdeckNavigating"
 
-  func navigated(url: String? = nil, seconds: TimeInterval = 30) throws {
+  func navigated(url: String? = nil, blank: Bool = false, seconds: TimeInterval = 30) throws {
     let started = Date()
     while Date().timeIntervalSince(started) < seconds {
       Thread.sleep(forTimeInterval: 0.15)
@@ -285,8 +308,9 @@ public final class WebSession {
           as? [String: Any],
         now["ready"] as? String == "complete"
       else { continue }
-      // A tab `simctl openurl` just made is a complete about:blank for a moment.
-      if now["href"] as? String == "about:blank" { continue }
+      // A tab `simctl openurl` just made is a complete about:blank for a moment; a web view
+      // given its HTML as a string stays one.
+      if !blank, now["href"] as? String == "about:blank" { continue }
       if now["marked"] as? Bool != true { return }
       if let url, now["href"] as? String == url, Date().timeIntervalSince(started) > 1.5 { return }
     }
@@ -406,6 +430,23 @@ public final class WebSession {
 
   public func texts(_ target: String) throws -> [String] {
     (try script(PageScripts.texts, [target]) as? [Any] ?? []).map { "\($0)" }
+  }
+
+  public struct Node: Codable {
+    public let depth: Int
+    public let role: String
+    public let target: String?
+    public let nth: Int
+    public let text: String
+    public let value: String?
+    public let states: [String]
+  }
+
+  /// What a person could reach on the page: controls, headings, images, test ids and texts.
+  public func tree() throws -> [Node] {
+    still()
+    let value = try script(PageScripts.tree) ?? []
+    return try JSONDecoder().decode([Node].self, from: JSONSerialization.data(withJSONObject: value))
   }
 
   public func count(_ target: String) throws -> Int {

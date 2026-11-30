@@ -66,7 +66,7 @@ struct Arguments {
   var flags: Set<String> = []
 
   init(_ raw: [String]) throws {
-    let valued: Set<String> = ["--device", "--nth", "--hold", "--duration", "--timeout", "--max", "--crop", "--edge", "--as", "--into",
+    let valued: Set<String> = ["--device", "--nth", "--hold", "--duration", "--timeout", "--max", "--crop", "--edge", "--as", "--into", "--app",
       "--title", "--body", "--last", "--time", "--speed"]
     var rest = raw[...]
     while let argument = rest.popFirst() {

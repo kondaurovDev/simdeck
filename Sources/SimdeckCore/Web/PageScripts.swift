@@ -150,6 +150,81 @@ enum PageScripts {
 
   static let texts = #"return find(arguments[0]).map((el) => el.innerText.trim())"#
 
+  // Document order, as `find` counts: a target's `nth` is its place among the visible
+  // elements it matches. A control's text is its name, so texts inside it are not listed
+  // again; a password's value is not read out.
+  static let tree = #"""
+    const roles = { A: "link", BUTTON: "button", TEXTAREA: "textbox", SELECT: "combobox", IMG: "image",
+      SUMMARY: "button", IFRAME: "iframe", NAV: "navigation", MAIN: "main", DIALOG: "dialog", FORM: "form",
+      H1: "heading", H2: "heading", H3: "heading", H4: "heading", H5: "heading", H6: "heading" }
+    const inputs = { checkbox: "checkbox", radio: "radio", button: "button", submit: "button", reset: "button",
+      range: "slider", search: "searchbox" }
+    const roleOf = (el) => {
+      const given = el.getAttribute("role")
+      if (given) return given
+      if (el.tagName === "INPUT") return inputs[el.type] ?? "textbox"
+      if (el.tagName === "A" && !el.hasAttribute("href")) return null
+      return roles[el.tagName] ?? (el.isContentEditable && !el.parentElement?.isContentEditable ? "textbox" : null)
+    }
+    const cut = (text) => {
+      const line = (text ?? "").replace(/\s+/g, " ").trim()
+      return line.length > 120 ? line.slice(0, 119) + "…" : line
+    }
+    const named = new Set(["button", "link", "heading", "tab", "menuitem", "option", "checkbox", "radio", "switch", "textbox", "searchbox", "combobox", "slider", "image"])
+    const form = (el) => /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)
+    const nameOf = (el, role) => {
+      const by = (el.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean)
+        .map((id) => document.getElementById(id)?.innerText ?? "").join(" ")
+      const label = by || el.getAttribute("aria-label") || (form(el) && el.labels?.[0]?.innerText)
+        || el.getAttribute("alt") || el.getAttribute("placeholder")
+      if (label) return cut(label)
+      if (form(el)) return /^(button|submit|reset)$/.test(el.type) ? cut(el.value) : ""
+      return named.has(role) ? cut(el.innerText) : ""
+    }
+    const own = (el) => cut([...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join(" "))
+    const quoted = (text) => JSON.stringify(text)
+    const targetOf = (el) => {
+      const test = el.getAttribute("data-testid")
+      if (test) return "#" + test
+      if (el.id) return "[id=" + quoted(el.id) + "]"
+      const name = form(el) && el.getAttribute("name")
+      return name ? "[name=" + quoted(name) + "]" : null
+    }
+    const nodes = [], found = new Map()
+    const place = (el, target) => {
+      if (target == null) return 0
+      if (!found.has(target)) found.set(target, find(target))
+      return Math.max(found.get(target).indexOf(el), 0)
+    }
+    const walk = (el, depth, inName) => {
+      if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(el.tagName)) return
+      if (getComputedStyle(el).display === "none") return
+      if (el.parentElement?.tagName === "DETAILS" && !el.parentElement.open && el.tagName !== "SUMMARY") return
+      let next = depth, covered = inName
+      const role = roleOf(el), test = el.getAttribute("data-testid")
+      const text = role == null ? own(el) : nameOf(el, role) || own(el)
+      const listed = role != null || test || (text && !inName)
+      if (listed && visible(el)) {
+        const states = []
+        if (el.disabled || el.getAttribute("aria-disabled") === "true") states.push("disabled")
+        if (el.checked || el.getAttribute("aria-checked") === "true") states.push("checked")
+        if (el.getAttribute("aria-selected") === "true") states.push("selected")
+        if (el.getAttribute("aria-expanded")) states.push(el.getAttribute("aria-expanded") === "true" ? "expanded" : "collapsed")
+        if (el === document.activeElement) states.push("focused")
+        if (onScreen(el) == null) states.push("off-screen")
+        const target = targetOf(el)
+        const holds = form(el) && !/^(checkbox|radio|button|submit|reset|file)$/.test(el.type)
+        nodes.push({ depth, role: role ?? "text", target, nth: place(el, target), text, states,
+          value: !holds ? null : el.type === "password" ? "•".repeat(el.value.length) : cut(el.value) })
+        next = depth + 1
+        covered = inName || (role != null && named.has(role))
+      }
+      for (const child of el.children) walk(child, next, covered)
+    }
+    if (document.body) walk(document.body, 0, false)
+    return nodes
+    """#
+
   static let count = #"return find(arguments[0]).length"#
 
   // Cookies go through the inspector; the origin's storage and caches here. The leaving

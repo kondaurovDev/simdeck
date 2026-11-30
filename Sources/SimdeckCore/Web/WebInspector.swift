@@ -1,13 +1,14 @@
+import Darwin
 import Foundation
 
-/// A tab in the simulator's Safari.
+/// A tab in the simulator's Safari, or a web view in an app.
 public struct WebPage: Codable {
   public let id: Int
   public let url: String
   public let title: String
 }
 
-/// The simulator's Safari over its Web Inspector socket — the channel Safari's Develop menu
+/// The simulator's Safari (or an app's inspectable web views) over its Web Inspector socket — the channel Safari's Develop menu
 /// uses: binary plists to webinspectord (`RWI_LISTEN_SOCKET`), and inside them the inspector
 /// protocol's JSON to one tab, multiplexed by WebKit's `Target` domain. Private protocol, as
 /// Safari sends it. Not safaridriver, which finds no session host on Xcode 27.
@@ -18,8 +19,27 @@ final class WebInspector {
 
   private let socket: UnixSocket
   private let udid: String
+  private let app: App?
+
+  /// An app other than Safari, known by its process: an app signed ad hoc, with no
+  /// entitlements, is not listed under its bundle identifier but as `process-<name>`.
+  struct App: Codable, Equatable {
+    let bundle: String
+    let pid: Int32
+
+    /// Launched, or brought to the front when it runs.
+    static func launch(_ bundle: String, on udid: String) throws -> App {
+      let output = try Shell.run("/usr/bin/xcrun", ["simctl", "launch", udid, bundle])
+      guard let pid = parsePid(output) else { throw SimdeckError("\(bundle) gave no pid: \(output)") }
+      return App(bundle: bundle, pid: pid)
+    }
+
+    static func parsePid(_ output: String) -> Int32? {
+      output.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ").last.flatMap { Int32($0) }
+    }
+  }
   private let connection = UUID().uuidString
-  private var safari: String?
+  private var appKey: String?
   private var attached: (app: String, page: Int, sender: String)?
   private var target: String?
   private var nextId = 0
@@ -27,11 +47,11 @@ final class WebInspector {
 
   /// A webinspectord that stopped is started by launchd 10 s after its last start at the
   /// soonest: the connection waits that out, made again when dropped.
-  static func connect(_ udid: String, within seconds: TimeInterval = 20) throws -> WebInspector {
+  static func connect(_ udid: String, app: App? = nil, within seconds: TimeInterval = 20) throws -> WebInspector {
     let deadline = Date().addingTimeInterval(seconds)
     while true {
       do {
-        return try WebInspector(udid: udid, answerWithin: max(1, deadline.timeIntervalSinceNow))
+        return try WebInspector(udid: udid, app: app, answerWithin: max(1, deadline.timeIntervalSinceNow))
       } catch let error as NotAnswering {
         if Date().addingTimeInterval(1) > deadline { throw SimdeckError(error.description) }
         Thread.sleep(forTimeInterval: 0.25)
@@ -46,8 +66,9 @@ final class WebInspector {
     return path
   }
 
-  private init(udid: String, answerWithin seconds: TimeInterval) throws {
+  private init(udid: String, app: App?, answerWithin seconds: TimeInterval) throws {
     self.udid = udid
+    self.app = app
     socket = try UnixSocket(path: WebInspector.socketPath(udid))
     try post("_rpc_reportIdentifier:", ["WIRConnectionIdentifierKey": connection])
     try post("_rpc_getConnectedApplications:", ["WIRConnectionIdentifierKey": connection])
@@ -102,31 +123,31 @@ final class WebInspector {
     return false
   }
 
-  // Safari's application key ("PID:…") follows its process; the tab's target follows a
+  // The application's key ("PID:…") follows its process; the tab's target follows a
   // navigation that swaps the web process (provisional targets are skipped).
   private func handle(_ message: Message) {
     let argument = message.argument
     switch message.selector {
     case "_rpc_reportConnectedApplicationList:":
-      safari = nil
-      for (key, app) in argument["WIRApplicationDictionaryKey"] as? [String: Any] ?? [:] {
-        if (app as? [String: Any])?["WIRApplicationBundleIdentifierKey"] as? String
-          == WebInspector.safariBundle
-        {
-          safari = key
-        }
+      appKey = nil
+      for (_, entry) in argument["WIRApplicationDictionaryKey"] as? [String: Any] ?? [:] {
+        noteApplication(entry as? [String: Any] ?? [:])
       }
     case "_rpc_applicationConnected:":
-      if argument["WIRApplicationBundleIdentifierKey"] as? String == WebInspector.safariBundle {
-        safari = argument["WIRApplicationIdentifierKey"] as? String
-      }
+      noteApplication(argument)
     case "_rpc_applicationDisconnected:":
-      if argument["WIRApplicationIdentifierKey"] as? String == safari { safari = nil }
+      if argument["WIRApplicationIdentifierKey"] as? String == appKey { appKey = nil }
     case "_rpc_applicationSentData:":
       handleData(argument)
     default:
       break
     }
+  }
+
+  private func noteApplication(_ entry: [String: Any]) {
+    guard let key = entry["WIRApplicationIdentifierKey"] as? String else { return }
+    let bundle = entry["WIRApplicationBundleIdentifierKey"] as? String
+    if app.map({ key == "PID:\($0.pid)" }) ?? (bundle == WebInspector.safariBundle) { appKey = key }
   }
 
   private func handleData(_ argument: [String: Any]) {
@@ -171,19 +192,23 @@ final class WebInspector {
     }
   }
 
-  // MARK: - Safari and its tabs
+  // MARK: - The application and its pages
 
-  /// Safari's key, Safari launched first when it is not running.
-  private func safariKey() throws -> String {
-    if let safari { return safari }
-    _ = try? Shell.run("/usr/bin/xcrun", ["simctl", "launch", udid, WebInspector.safariBundle])
-    try pump(for: 15) { _ in self.safari != nil }
-    guard let safari else { throw SimdeckError("Safari did not connect to the Web Inspector") }
-    return safari
+  /// The application's key; Safari is launched first when it is not connected.
+  private func applicationKey() throws -> String {
+    if let appKey { return appKey }
+    if app == nil { _ = try? Shell.run("/usr/bin/xcrun", ["simctl", "launch", udid, WebInspector.safariBundle]) }
+    try pump(for: 15) { _ in self.appKey != nil }
+    if let appKey { return appKey }
+    guard let app else { throw SimdeckError("Safari did not connect to the Web Inspector") }
+    throw SimdeckError(
+      kill(app.pid, 0) == 0
+        ? "\(app.bundle) did not connect to the Web Inspector — has it shown a web view?"
+        : "\(app.bundle) has quit — simdeck web start --app \(app.bundle)")
   }
 
   func pages() throws -> [WebPage] {
-    let app = try safariKey()
+    let app = try applicationKey()
     try post(
       "_rpc_forwardGetListing:",
       ["WIRConnectionIdentifierKey": connection, "WIRApplicationIdentifierKey": app])
@@ -206,9 +231,11 @@ final class WebInspector {
 
   /// Inspect one tab; its page target answers `send` from then on.
   func attach(_ page: Int) throws {
-    let app = try safariKey()
+    let app = try applicationKey()
     guard try pages().contains(where: { $0.id == page }) else {
-      throw SimdeckError("Safari has no tab \(page) any more (closed?) — simdeck web start <url>")
+      throw SimdeckError(
+        self.app.map { "\($0.bundle) has no web view \(page) any more — simdeck web start --app \($0.bundle)" }
+          ?? "Safari has no tab \(page) any more (closed?) — simdeck web start <url>")
     }
     detach()
     let sender = UUID().uuidString

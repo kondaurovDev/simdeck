@@ -7,6 +7,7 @@ channel Safari's Develop menu uses, nothing to install — finds elements by
 
 ```sh
 simdeck web start http://localhost:3000/ --fresh   # the tab on screen, cookies and storage cleared
+simdeck web tree                                   # what is on the page, with the targets to use
 simdeck web type "#email" "you@example.com"        # appended; the value is read back
 simdeck web tap "#submit"
 simdeck web wait "text=Welcome" --timeout 20
@@ -26,6 +27,25 @@ layer laid over the viewport for a moment (`innerWidth` × `innerHeight`, labell
 for accessibility): the hit test reports its frame in screen points — the layout
 viewport, which a scrolled page with the keyboard up puts partly above the
 screen — and the element's centre is scaled from it, on any turn of the device.
+
+`web tree` lists what a person could reach: role, target, text, what a field
+holds, state, one line each, nested as on the page; `--json` for a script. A
+target is the test id, else the `id` or a field's `name` as a CSS selector; an
+element with none is reached by `text=`. A target several elements share is
+given its `--nth`. A password is shown as dots, a closed `<details>` and the
+insides of shadow roots and iframes are not listed.
+
+## An app's web view: `--app`
+
+`simdeck web start --app com.example.myapp` drives the page in a WKWebView of
+that app, once the app sets `isInspectable = true`; every other command is the
+same. The app is launched, or brought to the front, and the visible web view
+taken — the newest when several are visible. A URL sends that web view there.
+Once the app quits, `start` again.
+
+The app is found by its process (`PID:<pid>`, from `simctl launch`): one signed
+ad hoc, with no entitlements, is listed as `process-<name>`, not by its bundle
+identifier. `--fresh` clears the web view's page as it does a tab's.
 
 ## How it is built
 
