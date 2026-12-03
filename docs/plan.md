@@ -70,6 +70,10 @@ In order of use:
 
 ## Done
 
+- 2026-12-03: a command reaches the background process by its command word, wherever
+  `--device` stands, and `keyboard`, `type`, `alert` go there too — `dtuhidd` keeps a
+  subscriber for every connection, and a simulator up for days lost short taps
+  ([architecture.md](architecture.md), «Input: why dtuhidd»).
 - 2026-11-30: `web tree` and `web start --app <bundle-id>` (an app's WKWebView) —
   checked on an iPhone 17 simulator, iOS 27.2.
 - 2026-11-30: `permission`, `alert`, `push`, `location`, `logs`, `container`,

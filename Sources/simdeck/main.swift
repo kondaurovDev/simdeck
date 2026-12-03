@@ -60,34 +60,6 @@ let usage = """
     --timeout <seconds>    how long wait waits (5)
   """
 
-struct Arguments {
-  var positional: [String] = []
-  var options: [String: String] = [:]
-  var flags: Set<String> = []
-
-  init(_ raw: [String]) throws {
-    let valued: Set<String> = ["--device", "--nth", "--hold", "--duration", "--timeout", "--max", "--crop", "--edge", "--as", "--into", "--app",
-      "--title", "--body", "--last", "--time", "--speed"]
-    var rest = raw[...]
-    while let argument = rest.popFirst() {
-      if valued.contains(argument) {
-        guard let value = rest.popFirst() else { throw SimdeckError("\(argument) needs a value") }
-        options[argument] = value
-      } else if argument.hasPrefix("--"), argument.count > 2 {
-        flags.insert(argument)
-      } else {
-        positional.append(argument)
-      }
-    }
-  }
-
-  func number(_ name: String, default fallback: Double) throws -> Double {
-    guard let raw = options[name] else { return fallback }
-    guard let value = Double(raw) else { throw SimdeckError("\(name) takes a number") }
-    return value
-  }
-}
-
 func printJSON(_ value: some Encodable) throws {
   let encoder = JSONEncoder()
   encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]

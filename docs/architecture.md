@@ -15,7 +15,7 @@ by selector name, never linked — they move between Xcodes.
 | Automation session    | `SimdeckCore/AutomationSession.swift` | Xcode's remote automation session to testmanagerd (XCUIAutomation's `XCUIDeviceRemoteAutomationSession`, its connection provider `connectionProviderForSimDevice:`): opened and closed to make freshly launched apps load their accessibility; `type` sends text through its `_XCTD_sendString:keysPerSecond:`. |
 | Safari                | `SimdeckCore/Web/`             | The tab through the Web Inspector socket: sessions, the page scripts, the standing connection — [web.md](web.md).                                                                                                                                      |
 | System                | `SimdeckCore/System.swift`     | Permissions, pushes, location, logs, containers, media, the pasteboard, the status bar, booting and erasing: `simctl`. Face ID / Touch ID: the Darwin notifications Simulator's menu posts, sent with `notifyutil` inside the simulator. System prompts: the blank-named frontmost app's buttons. |
-| Daemon                | `simdeck/Daemon.swift`         | `simdeck serve`: one process holding the connections (one `Input` per simulator, the translator, the device set); the CLI sends it each command over `~/Library/Caches/simdeck/daemon.sock` as JSON (arguments, the owner variables, the working directory), starts it on first use, replaces it when the binary is newer, and runs the command itself when it cannot reach it. It ends after 10 min idle. |
+| Daemon                | `simdeck/Daemon.swift`         | `simdeck serve`: one process holding the connections (one `Input` per simulator, the translator, the device set); the CLI sends it each quick command (`SimdeckCore/Arguments.swift`, `DaemonCommands`: found by its command word, wherever the options stand) over `~/Library/Caches/simdeck/daemon.sock` as JSON (arguments, the owner variables, the working directory), starts it on first use, replaces it when the binary is newer, and runs the command itself when it cannot reach it. It ends after 10 min idle. |
 | CLI                   | `simdeck/main.swift`, `Web.swift` | The commands, target matching, text and JSON output.                                                                                                                                                                                                 |
 
 ## Input: why dtuhidd
@@ -30,6 +30,21 @@ contact in 0…1 of the screen with a phase (start, position, end); a key is a
 HID usage with state 1 (down) or 2 (up). The daemon is launched on demand, so a
 connection first round-trips a barrier carrying key usage 0, which the guest
 does not see as a key.
+
+**One connection per simulator, the daemon's (2026-12-03).** `dtuhidd` keeps a subscriber
+for every connection it was given: it sees the peer go («invalidated because the client
+process … exited») and the subscriber stays, and each new connection's six virtual services
+notify all of them: a `dtuhidd` restarted ten minutes before sent 67 notifications per
+service, and 78 after eleven more connections. An iPhone simulator up for six days lost short taps (down
+and up 50 ms apart) in React Native apps while a long press, a swipe and Settings still
+answered; restarting `dtuhidd` (its pid from `xcrun simctl spawn <udid> launchctl list`,
+`kill`; launchd brings it back) made them work again. So every command that touches the HID
+service runs in the daemon, found by its command word — until this day the CLI looked at the
+first word only, and `simdeck --device <name> tap`, how a script names one of two booted
+simulators, ran in a process of its own, a connection a command. To see it: `xcrun simctl
+spawn <udid> log show --predicate 'process == "dtuhidd"' --last 1m | grep -c
+ClientServiceNotification` after a tap — none through the daemon, six per subscriber from a
+process of its own (`SIMDECK_NO_DAEMON=1`).
 
 ## Accessibility: what to expect
 

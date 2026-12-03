@@ -21,17 +21,11 @@ func emitError(_ text: String) {
 /// `simdeck serve`: one long-lived process that keeps the simulators' connections warm — the
 /// HID service, the accessibility translator, CoreSimulator's device set — so a command
 /// answers in tens of milliseconds instead of connecting anew. The CLI sends it the quick
-/// commands, starts it on first use, restarts it when the binary changed, and runs a command
-/// itself when it cannot reach it. It ends after `idle` without a command.
+/// commands (`DaemonCommands`), starts it on first use, restarts it when the binary changed,
+/// and runs a command itself when it cannot reach it. It ends after `idle` without a command.
 enum Daemon {
   static let idle: TimeInterval = 10 * 60
 
-  // The daemon runs one command at a time, so it takes only the quick ones: a `wait` or a
-  // web check held there would stall another agent's or another device's commands behind
-  // it — the device a two-device scenario is waiting on included.
-  static let quick: Set<String> = [
-    "tree", "at", "tap", "swipe", "scroll", "back", "key", "button", "screen", "orientation",
-  ]
   static let forwardedEnvironment = ["SIMDECK_OWNER", "CLAUDE_CODE_SESSION_ID", "SIMDECK_STATE_DIR"]
 
   static var directory: URL {
@@ -81,7 +75,7 @@ enum Daemon {
   static func forward(_ arguments: [String]) -> Int32? {
     let environment = ProcessInfo.processInfo.environment
     if environment["SIMDECK_NO_DAEMON"] != nil { return nil }
-    guard let first = arguments.first, quick.contains(first) else { return nil }
+    guard DaemonCommands.runs(arguments) else { return nil }
     guard ensureRunning() else { return nil }
     let request = Request(
       arguments: arguments,
