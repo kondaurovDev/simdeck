@@ -2,13 +2,17 @@ import Foundation
 import SimdeckCore
 
 let webUsage = """
-  simdeck web — Safari (or an app's web view) in the simulator, driven through its DOM (the Web Inspector)
+  simdeck web — a page driven through its DOM: Safari (or an app's web view) in the simulator, or a desktop browser
 
     simdeck web start [url] [--fresh]    take the tab on screen (send it to url); --fresh clears cookies and storage
     simdeck web start --app <bundle-id>  the web view that app shows (isInspectable = true); the rest is the same
+    simdeck web start <url> --browser chrome   a desktop browser of the session's own, no window: chrome, chromium,
+                                         brave, edge or a path; --window 1440x900[@2] its viewport, --show a window
     simdeck web tree                     what is on the page: role, target, text, value, state (--json)
     simdeck web open <url|/path>         navigate; a path is on the page's origin
     simdeck web tap <target>             scroll into view and click; --touch: a real touch on it
+    simdeck web hover <target>           the mouse moved onto it and left there (a desktop browser)
+    simdeck web click <target>           a real click at its centre: what covers it takes the click (a desktop browser)
     simdeck web type <target> <text>     append to a field; the value is read back
     simdeck web key enter|escape|tab     on the focused element
     simdeck web text <target>            its text      simdeck web texts <target>   every match's
@@ -18,15 +22,18 @@ let webUsage = """
     simdeck web eval <js>                an expression's value; a promise is awaited
     simdeck web url                      the page's address
     simdeck web cookie <name> <value>    set for the page's host, then reload (--http-only, --secure)
-    simdeck web shot <file.png>          the page as WebKit renders it (--max <px> to scale down)
+    simdeck web shot <file.png>          the page as its browser renders it (--max <px> to scale down)
     simdeck web stop                     end this session
+
+  SIMDECK_BROWSER and SIMDECK_WINDOW are --browser and --window for a start that names neither
+  a device nor an app: a scenario written for the simulator, run in a desktop browser.
 
   --as <name> drives a second device in the same scenario (its own simulator and tab):
   simdeck web start <url> --as guest, then every guest call with --as guest.
 
   A target is #<data-testid>, text=<words>, or a CSS selector — visible elements only:
   shown and not covered for good. A session is one tab, kept between calls; each agent
-  (SIMDECK_OWNER, else the Claude Code session) gets a simulator of its own.
+  (SIMDECK_OWNER, else the Claude Code session) gets a simulator, or a browser, of its own.
   """
 
 func runWeb(_ arguments: Arguments) throws {
@@ -58,9 +65,31 @@ func runWeb(_ arguments: Arguments) throws {
   case "hold":
     guard rest.count == 3, let idle = Double(rest[2]) else { throw SimdeckError("web hold <udid> <state file> <idle s>") }
     WebSession.hold(udid: rest[0], stateFile: rest[1], idle: idle)
+  case "watch":
+    guard rest.count == 2, let idle = Double(rest[1]) else { throw SimdeckError("web watch <state file> <idle s>") }
+    WebSession.watch(stateFile: rest[0], idle: idle)
   case "start":
     guard rest.count <= 1 else { throw SimdeckError("web start [url] [--fresh]") }
     let url = rest.first
+    // A scenario written for the simulator runs in a desktop browser by its environment; a
+    // call that names a device or an app stays the simulator's.
+    let environment = ProcessInfo.processInfo.environment
+    let simulator = ["--device", "--app"].first { arguments.options[$0] != nil }
+    if let browser = arguments.options["--browser"] ?? (simulator == nil ? environment["SIMDECK_BROWSER"] : nil) {
+      if let simulator { throw SimdeckError("\(simulator) is the simulator's — not with --browser") }
+      let asked = arguments.options["--window"] ?? environment["SIMDECK_WINDOW"]
+      let started = try WebSession.start(
+        url: url, browser: browser, window: try asked.map { try Chromium.Window($0) },
+        shown: arguments.flags.contains("--show"), fresh: arguments.flags.contains("--fresh"))
+      let window = started.window
+      let size = "\(window.width)×\(window.height)\(window.scale == 1 ? "" : " @\(window.scale)")"
+      emit(
+        "a \(started.browser) session\(started.reused ? ", the one running" : ""), \(size)\(url.map { ", at \($0)" } ?? "")")
+      return
+    }
+    if arguments.options["--window"] != nil || arguments.flags.contains("--show") {
+      throw SimdeckError("--window and --show need --browser")
+    }
     let started = try WebSession.start(
       url: url, device: arguments.options["--device"], fresh: arguments.flags.contains("--fresh"),
       app: arguments.options["--app"])
@@ -92,6 +121,14 @@ func runWeb(_ arguments: Arguments) throws {
       try WebSession.current().tap(what, nth: nth)
       emit("tapped \(what)")
     }
+  case "hover":
+    let what = try target(1, "hover <target>")
+    let point = try WebSession.current().hover(what, nth: nth)
+    emit("the mouse is over \(what) at \(Int(point.x)),\(Int(point.y))")
+  case "click":
+    let what = try target(1, "click <target>")
+    let point = try WebSession.current().click(what, nth: nth)
+    emit("clicked \(what) at \(Int(point.x)),\(Int(point.y))")
   case "type":
     guard rest.count == 2 else { throw SimdeckError("web type <target> <text>") }
     let value = try WebSession.current().type(rest[0], rest[1])

@@ -1,9 +1,10 @@
-# Safari: `simdeck web`
+# A web page: `simdeck web`
 
 A web app in the simulator's Safari is driven through its DOM, not by pixels:
 `simdeck web` talks to the tab through the simulator's Web Inspector — the
 channel Safari's Develop menu uses, nothing to install — finds elements by
-`data-testid`, text or CSS, and reads back what it did.
+`data-testid`, text or CSS, and reads back what it did. The same commands drive
+a desktop browser on the Mac («A desktop browser» below).
 
 ```sh
 simdeck web start http://localhost:3000/ --fresh   # the tab on screen, cookies and storage cleared
@@ -47,9 +48,74 @@ The app is found by its process (`PID:<pid>`, from `simctl launch`): one signed
 ad hoc, with no entitlements, is listed as `process-<name>`, not by its bundle
 identifier. `--fresh` clears the web view's page as it does a tab's.
 
+## A desktop browser: `--browser`
+
+`simdeck web start <url> --browser chrome` drives a Chromium browser on the Mac
+instead — for a web app's wide layout, which no simulator shows. `chrome`,
+`chromium`, `brave` and `edge` are the apps as installed; a path names any other
+app or binary. Every other command is the same: the session remembers which
+browser it is.
+
+```sh
+simdeck web start http://localhost:3000/ --browser chrome --window 1920x1080
+simdeck web hover "#card"                          # the mouse stays on it
+simdeck web shot hover.png
+simdeck web click "#save"                          # a real click, where the element is
+simdeck web stop                                   # the browser quits
+```
+
+The browser is the session's own: a process started for it with an empty
+profile, never the person's Chrome with its sign-ins, and without a window
+unless `--show`. `--window` is the viewport in CSS pixels, 1440×900 unless
+given; `@2` (`1440x900@2`) renders it at a retina screen's density, which a
+page's `srcset` and a shot's pixels follow. A second `start` keeps the running
+browser, its cookies with it, when the browser and the window are the same;
+`--fresh` then clears it as it does a tab. `stop`, or 15 minutes idle, quits the
+browser and removes its profile. A file the page saves lands in the profile
+(`~/Library/Caches/simdeck/web/chromium-<owner>/Downloads`), not in the
+person's Downloads. An address that does not answer fails the `start` or the
+`open`.
+
+`SIMDECK_BROWSER` and `SIMDECK_WINDOW` are `--browser` and `--window` for a
+`start` that names neither: a scenario written for the simulator runs in a
+desktop browser unchanged (`SIMDECK_BROWSER=chrome node check.js`). A `start`
+with `--device` or `--app` stays the simulator's.
+
+The mouse is real there. `web hover <target>` moves it onto the element and
+leaves it: what shows on hover stays for the next command, a shot included.
+`web click <target>` presses at the element's centre, so whatever covers it
+takes the click — what `tap --touch` is in the simulator; `tap` stays the
+element's `click()`. `tap --touch` needs the simulator, `hover` and `click` a
+desktop browser.
+
+Not there yet: a JavaScript dialog (`alert`, `confirm`) holds the page and
+nothing answers it; a tab the page opens is not followed; a browser without a
+window names itself `HeadlessChrome` in its user agent. Chromium only: Firefox
+and desktop Safari speak WebDriver, another protocol.
+
 ## How it is built
 
-`Sources/SimdeckCore/Web/`. The simulator's `webinspectord` listens on a Unix
+A session asks five things of its page, whichever browser shows it
+(`PageChannel.swift`): an expression's value, the cookies read, one deleted, one
+set, a picture of the viewport. Everything else — finding, tapping, typing,
+reading — is the page scripts, the same for every browser.
+
+**A desktop browser** (`Chromium.swift`) is reached over the Chrome DevTools
+Protocol. Started with `--remote-debugging-port=0`, the browser writes the port
+it chose to `DevToolsActivePort` in its profile; the tab's WebSocket is
+`ws://127.0.0.1:<port>/devtools/page/<target>`, and on it JSON commands:
+`Runtime.evaluate` (which awaits a promise itself), `Network.getCookies`,
+`deleteCookies` and `setCookie`, `Page.captureScreenshot`,
+`Input.dispatchMouseEvent`. The WebSocket is Foundation's, read with a deadline
+like the Unix socket (`WebSocket.swift`). `--window-size` is the window's size,
+bars included, so the viewport is measured after the start and the window
+resized by the difference (`Browser.setWindowBounds`). The profile is given
+`--use-mock-keychain` — a new one asks the login keychain otherwise — and a
+`Preferences` file that points its downloads into itself. A process of its own
+watches the session (`simdeck web watch`) and ends the browser when the session
+is left idle or the browser has quit.
+
+**The simulator.** `Sources/SimdeckCore/Web/`. The simulator's `webinspectord` listens on a Unix
 socket (`xcrun simctl getenv <udid> RWI_LISTEN_SOCKET`) for binary property
 lists, each framed by a 4-byte big-endian length (`UnixSocket.swift`;
 Foundation's `PropertyListSerialization` writes and reads them). The messages
@@ -64,7 +130,7 @@ followed; provisional targets are skipped. An iOS tab's target has no
 Private, undocumented protocol: a new Xcode or iOS can move it.
 
 The scripts the page runs are JavaScript held as strings in the binary
-(`PageScripts.swift`); Safari runs them.
+(`PageScripts.swift`); the page's browser runs them.
 
 **webinspectord stops when its last client leaves**, and launchd starts it
 again 10 s after its last start at the soonest — every second call failed with
@@ -124,6 +190,11 @@ taken it names a spare to boot. `stop` ends only the caller's session. A session
 not used for 15 minutes (its file's time is its last command) gives its
 simulator up. Two checks at once are two simulators: one Safari's tabs share its
 cookies and storage.
+
+A desktop browser holds no simulator: each owner has a browser of its own, so
+any number run at once, beside a simulator session of another owner. One owner
+has one session — starting a browser ends its Safari session, and the other way
+round.
 
 Two devices in one scenario — two players, a sender and a receiver — are two
 owners: `--as <name>` makes the call's owner `<owner>-<name>`, so

@@ -44,7 +44,7 @@ let usage = """
     simdeck boot | shutdown | erase      of --device; erase only a simulator that is shut down
     simdeck clone <new name>             of --device, shut down
 
-    simdeck web …                        Safari through its DOM — simdeck web help
+    simdeck web …                        a page through its DOM, in Safari or a desktop browser — simdeck web help
 
   The quick commands (tree, tap, swipe, key, …) run in a background process (simdeck
   serve) that keeps the connections warm; it starts on first use and ends after 10 min

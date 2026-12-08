@@ -49,6 +49,10 @@ Shortcuts' search, iOS's «Open in …?» prompt read and cancelled.
   first press turns the display off, the second wakes it; a swipe up from the
   bottom edge on a sleeping display leaves it dimmed.
 
+- **A desktop browser's dialogs and new tabs.** A JavaScript `alert` holds the
+  page with nothing to answer it, and a tab the page opens is not followed
+  ([web.md](web.md), «A desktop browser»).
+
 ## Next
 
 In order of use:
@@ -70,6 +74,11 @@ In order of use:
 
 ## Done
 
+- 2026-12-08: `web start <url> --browser chrome` — a desktop Chromium browser of
+  the session's own, driven by the same commands over the Chrome DevTools
+  Protocol, with `web hover` and `web click` for a real mouse
+  ([web.md](web.md), «A desktop browser») — checked on Chrome 158, macOS 27.2,
+  with and without a window; Safari in an iPad simulator driven as before.
 - 2026-12-03: a command reaches the background process by its command word, wherever
   `--device` stands, and `keyboard`, `type`, `alert` go there too — `dtuhidd` keeps a
   subscriber for every connection, and a simulator up for days lost short taps

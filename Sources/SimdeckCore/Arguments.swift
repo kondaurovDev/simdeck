@@ -9,7 +9,7 @@ public struct Arguments {
 
   static let valued: Set<String> = [
     "--device", "--nth", "--hold", "--duration", "--timeout", "--max", "--crop", "--edge", "--as", "--into", "--app",
-    "--title", "--body", "--last", "--time", "--speed",
+    "--title", "--body", "--last", "--time", "--speed", "--browser", "--window",
   ]
 
   public init(_ raw: [String]) throws {

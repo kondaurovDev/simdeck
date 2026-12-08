@@ -1,9 +1,10 @@
 import Darwin
 import Foundation
 
-/// A Safari tab in a simulator (or an app's web view), driven through its DOM across many CLI calls: the session's
-/// device and tab live in a state file per owner (`SIMDECK_OWNER`, else the Claude Code
-/// session, else "local"), so two agents drive two simulators and never one tab.
+/// A page driven through its DOM across many CLI calls — a Safari tab in a simulator, an
+/// app's web view there, or a tab of a desktop Chromium browser: where it is lives in a state
+/// file per owner (`SIMDECK_OWNER`, else the Claude Code session, else "local"), so two agents
+/// drive two simulators, or two browsers, and never one tab.
 public final class WebSession {
   public static let keys = ["Enter", "Escape", "Tab"]
 
@@ -12,11 +13,21 @@ public final class WebSession {
   static let idle: TimeInterval = 15 * 60
 
   struct State: Codable {
-    var udid: String
-    var page: Int
+    enum Browser: Codable {
+      /// A tab of the simulator's Safari, or a web view of `app`.
+      case simulator(udid: String, page: Int, app: WebInspector.App?)
+      case chromium(running: Chromium.Running)
+    }
+
+    var browser: Browser
+    /// The process that keeps the session: a simulator's inspector connection, a browser's
+    /// idle watch.
     var holder: Int32?
-    /// The app whose web view it is; nil for Safari.
-    var app: WebInspector.App?
+
+    var udid: String? {
+      if case .simulator(let udid, _, _) = browser { return udid }
+      return nil
+    }
   }
 
   static var owner: String {
@@ -34,6 +45,7 @@ public final class WebSession {
 
   static let prefix = "session-"
   static var stateFile: URL { directory.appendingPathComponent("\(prefix)\(owner).json") }
+  static var profile: URL { directory.appendingPathComponent("chromium-\(owner)") }
 
   static func readState(_ file: URL = stateFile) -> State? {
     guard let data = try? Data(contentsOf: file) else { return nil }
@@ -59,7 +71,7 @@ public final class WebSession {
         try? manager.removeItem(at: file)
         continue
       }
-      held[state.udid] = String(name.dropFirst(prefix.count).dropLast(".json".count))
+      if let udid = state.udid { held[udid] = String(name.dropFirst(prefix.count).dropLast(".json".count)) }
     }
     return held
   }
@@ -92,24 +104,12 @@ public final class WebSession {
   // A webinspectord left without a client stops, and launchd starts it again 10 s after its
   // last start at the soonest: a session keeps one connection open in a process of its own.
   static func spawnHolder(_ udid: String) throws -> Int32 {
+    try spawnSelf(["web", "hold", udid, stateFile.path, String(Int(idle))])
+  }
+
+  private static func spawnSelf(_ arguments: [String]) throws -> Int32 {
     guard let executable = Bundle.main.executablePath else { throw SimdeckError("no path to simdeck") }
-    var attributes: posix_spawnattr_t?
-    posix_spawnattr_init(&attributes)
-    defer { posix_spawnattr_destroy(&attributes) }
-    posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID))
-    var actions: posix_spawn_file_actions_t?
-    posix_spawn_file_actions_init(&actions)
-    defer { posix_spawn_file_actions_destroy(&actions) }
-    for descriptor: Int32 in [0, 1, 2] {
-      posix_spawn_file_actions_addopen(&actions, descriptor, "/dev/null", descriptor == 0 ? O_RDONLY : O_WRONLY, 0)
-    }
-    let arguments = [executable, "web", "hold", udid, stateFile.path, String(Int(idle))]
-    var argv: [UnsafeMutablePointer<CChar>?] = arguments.map { (text: String) in strdup(text) } + [nil]
-    defer { argv.forEach { free($0) } }
-    var pid: pid_t = 0
-    let result = posix_spawn(&pid, executable, &actions, &attributes, &argv, environ)
-    if result != 0 { throw SimdeckError("the session's holder did not start (\(result))") }
-    return pid
+    return try Detached.spawn([executable] + arguments)
   }
 
   static func alive(_ pid: Int32?) -> Bool { pid.map { kill($0, 0) == 0 } ?? false }
@@ -140,13 +140,34 @@ public final class WebSession {
     exit(0)
   }
 
+  /// A browser's idle watch: the browser and its profile go once the session is left `idle`
+  /// long, or the browser has quit. A session stopped or started anew is cleaned by that call.
+  public static func watch(stateFile: String, idle: TimeInterval) -> Never {
+    let pid = getpid()
+    let file = URL(fileURLWithPath: stateFile)
+    while true {
+      Thread.sleep(forTimeInterval: 2)
+      guard let state = readState(file), state.holder == pid, case .chromium(let running) = state.browser else {
+        exit(0)
+      }
+      let modified =
+        (try? FileManager.default.attributesOfItem(atPath: stateFile)[.modificationDate] as? Date)
+        ?? .distantPast
+      if Chromium.alive(running.pid), Date().timeIntervalSince(modified) < idle { continue }
+      Chromium.end(pid: running.pid, profile: running.profile)
+      try? FileManager.default.removeItem(at: file)
+      exit(0)
+    }
+  }
+
   // MARK: - Starting and ending
 
-  let inspector: WebInspector
-  let udid: String
+  let page: PageChannel
+  /// The simulator the page is in; nil in a desktop browser.
+  let udid: String?
 
-  init(inspector: WebInspector, udid: String) {
-    self.inspector = inspector
+  init(page: PageChannel, udid: String?) {
+    self.page = page
     self.udid = udid
   }
 
@@ -160,8 +181,7 @@ public final class WebSession {
   ) {
     let udid = try freeDevice(pick).udid
     let app = try bundle.map { try WebInspector.App.launch($0, on: udid) }
-    release(readState()?.holder)
-    try? FileManager.default.removeItem(at: stateFile)
+    stop()
     let holder = try spawnHolder(udid)
     var kept = false
     defer { if !kept { release(holder) } }
@@ -181,9 +201,9 @@ public final class WebSession {
       try inspector.attach(opened)
       page = opened
     }
-    try writeState(State(udid: udid, page: page!, holder: holder, app: app))
+    try writeState(State(browser: .simulator(udid: udid, page: page!, app: app), holder: holder))
     kept = true
-    let session = WebSession(inspector: inspector, udid: udid)
+    let session = WebSession(page: inspector, udid: udid)
     if reused, let url {
       try session.navigate("location.assign(\(jsonString(url)))", url: url)
     } else {
@@ -198,25 +218,82 @@ public final class WebSession {
     return (reused, udid)
   }
 
-  /// The session's tab, attached; the holder brought back if it ended.
+  /// A desktop Chromium browser of this owner's own — no window unless `shown` — sent to
+  /// `url`. The one the owner already runs is kept when it is the same browser and window, its
+  /// cookies with it; a new one starts with an empty profile.
+  public static func start(url: String?, browser pick: String, window: Chromium.Window?, shown: Bool, fresh: Bool)
+    throws -> (reused: Bool, browser: String, window: Chromium.Window)
+  {
+    let executable = try Chromium.executable(pick)
+    let running: Chromium.Running
+    var watcher: Int32?
+    var reused = false
+    if let state = readState(), case .chromium(let kept) = state.browser, Chromium.alive(kept.pid),
+      kept.executable == executable, kept.shown == shown, window == nil || window == kept.window
+    {
+      running = kept
+      watcher = alive(state.holder) ? state.holder : nil
+      reused = true
+    } else {
+      guard url != nil else { throw SimdeckError("a browser starts at a URL: simdeck web start <url> --browser \(pick)") }
+      stop()
+      running = try Chromium.launch(executable: executable, profile: profile, window: window ?? .standard, shown: shown)
+    }
+    do {
+      if watcher == nil { watcher = try spawnSelf(["web", "watch", stateFile.path, String(Int(idle))]) }
+      try writeState(State(browser: .chromium(running: running), holder: watcher))
+      let page = try ChromiumPage(running)
+      if !reused { try page.fit(running.window) }
+      let session = WebSession(page: page, udid: nil)
+      if let url { try session.navigate("location.assign(\(jsonString(url)))", url: url) }
+      if fresh, reused { try session.clearProfile() }
+    } catch {
+      if !reused {
+        release(watcher)
+        Chromium.end(pid: running.pid, profile: running.profile)
+        try? FileManager.default.removeItem(at: stateFile)
+      }
+      throw error
+    }
+    return (reused, running.name, running.window)
+  }
+
+  /// The session's page, attached; the process that keeps it brought back if it ended.
   public static func current() throws -> WebSession {
     guard var state = readState() else {
       throw SimdeckError(
         "no web session — none started, or given up after \(Int(idle / 60)) min idle: simdeck web start <url>")
     }
-    if !alive(state.holder) {
-      state.holder = try spawnHolder(state.udid)
-      try writeState(state)
+    switch state.browser {
+    case .simulator(let udid, let page, let app):
+      if !alive(state.holder) {
+        state.holder = try spawnHolder(udid)
+        try writeState(state)
+      }
+      try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: stateFile.path)
+      let inspector = try WebInspector.connect(udid, app: app)
+      try inspector.attach(page)
+      return WebSession(page: inspector, udid: udid)
+    case .chromium(let running):
+      guard Chromium.alive(running.pid) else {
+        stop()
+        throw SimdeckError("\(running.name) has quit — simdeck web start <url> --browser …")
+      }
+      if !alive(state.holder) {
+        state.holder = try spawnSelf(["web", "watch", stateFile.path, String(Int(idle))])
+        try writeState(state)
+      }
+      try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: stateFile.path)
+      return WebSession(page: try ChromiumPage(running), udid: nil)
     }
-    try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: stateFile.path)
-    let inspector = try WebInspector.connect(state.udid, app: state.app)
-    try inspector.attach(state.page)
-    return WebSession(inspector: inspector, udid: state.udid)
   }
 
-  /// Only this owner's session: another's check goes on.
+  /// Only this owner's session: another's check goes on. A desktop browser quits, its
+  /// profile removed.
   public static func stop() {
-    release(readState()?.holder)
+    let state = readState()
+    release(state?.holder)
+    if case .chromium(let running) = state?.browser { Chromium.end(pid: running.pid, profile: running.profile) }
     try? FileManager.default.removeItem(at: stateFile)
   }
 
@@ -226,7 +303,7 @@ public final class WebSession {
     repeat {
       for tab in tabs.sorted(by: { $0.id > $1.id }) {
         guard (try? inspector.attach(tab.id)) != nil else { continue }
-        if WebSession(inspector: inspector, udid: "").inFront() { return tab.id }
+        if WebSession(page: inspector, udid: nil).inFront() { return tab.id }
       }
       Thread.sleep(forTimeInterval: 0.3)
     } while Date() < deadline
@@ -261,31 +338,7 @@ public final class WebSession {
   // MARK: - The page
 
   /// An expression's value in the page; a promise is awaited.
-  public func evaluate(_ expression: String) throws -> Any? {
-    let reply = try inspector.send("Runtime.evaluate", ["expression": expression, "emulateUserGesture": true])
-    let result = reply["result"] as? [String: Any]
-    if reply["wasThrown"] as? Bool == true { throw SimdeckError("in the page: \(describe(result))") }
-    guard let result else { return nil }
-    if let objectId = result["objectId"] {
-      if result["className"] as? String == "Promise" {
-        let settled = try inspector.send(
-          "Runtime.awaitPromise", ["promiseObjectId": objectId, "returnByValue": true], timeout: 30)
-        if settled["wasThrown"] as? Bool == true {
-          throw SimdeckError("in the page: \(describe(settled["result"] as? [String: Any]))")
-        }
-        return (settled["result"] as? [String: Any])?["value"]
-      }
-      let plain = try inspector.send(
-        "Runtime.callFunctionOn",
-        ["objectId": objectId, "functionDeclaration": "function () { return this }", "returnByValue": true])
-      return (plain["result"] as? [String: Any])?["value"]
-    }
-    return result["value"]
-  }
-
-  private func describe(_ result: [String: Any]?) -> String {
-    (result?["description"] as? String) ?? (result?["value"]).map { "\($0)" } ?? "an error"
-  }
+  public func evaluate(_ expression: String) throws -> Any? { try page.evaluate(expression) }
 
   /// A function body over the prelude, called with `arguments`.
   func script(_ body: String, _ arguments: [Any] = []) throws -> Any? {
@@ -322,6 +375,8 @@ public final class WebSession {
   func navigate(_ action: String, url: String? = nil) throws {
     _ = try evaluate("window.\(WebSession.mark) = true; setTimeout(() => { \(action) }, 0)")
     try navigated(url: url)
+    // Chromium's own page for an address that did not answer.
+    if let url, (try? self.url())?.hasPrefix("chrome-error://") == true { throw SimdeckError("\(url) did not load") }
   }
 
   /// Only the tab on screen runs: a background one is `hidden`, its animation frames paused.
@@ -337,14 +392,7 @@ public final class WebSession {
   }
 
   func clearProfile() throws {
-    let cookies = try inspector.send("Page.getCookies")["cookies"] as? [[String: Any]] ?? []
-    for cookie in cookies {
-      let domain = (cookie["domain"] as? String ?? "").replacingOccurrences(
-        of: "^\\.", with: "", options: .regularExpression)
-      let scheme = cookie["secure"] as? Bool == true ? "https" : "http"
-      let url = "\(scheme)://\(domain)\(cookie["path"] as? String ?? "/")"
-      _ = try inspector.send("Page.deleteCookie", ["cookieName": cookie["name"] ?? "", "url": url])
-    }
+    for cookie in try page.cookies() { try page.delete(cookie) }
     _ = try evaluate(PageScripts.clear)
     try navigate("location.reload()")
   }
@@ -380,6 +428,9 @@ public final class WebSession {
   /// become the screen's through a layer laid over the viewport for a moment, whose frame
   /// the accessibility hit test reports in screen points.
   public func touch(_ target: String, nth: Int = 0, hold: TimeInterval = 0.05) throws -> CGPoint {
+    guard let udid else {
+      throw SimdeckError("a touch needs the simulator — a desktop browser takes the mouse: simdeck web click <target>")
+    }
     still()
     let probe = "simdeck-probe-\(UUID().uuidString)"
     guard let page = try script(PageScripts.touchProbe, [target, nth, probe]) as? [String: Any],
@@ -405,6 +456,34 @@ public final class WebSession {
     let scale = layer.frame.width / width
     let point = CGPoint(x: layer.frame.x + x * scale, y: layer.frame.y + y * scale)
     try Input.for(simulator).tap(point, hold: hold)
+    return point
+  }
+
+  private func mouse(over target: String, nth: Int) throws -> (browser: ChromiumPage, point: CGPoint) {
+    guard let browser = page as? ChromiumPage else {
+      throw SimdeckError(
+        "the mouse needs a desktop browser (simdeck web start <url> --browser chrome) — in the simulator: web tap --touch")
+    }
+    still()
+    guard let centre = try script(PageScripts.centre, [target, nth]) as? [String: Any],
+      let x = (centre["x"] as? NSNumber)?.doubleValue, let y = (centre["y"] as? NSNumber)?.doubleValue
+    else { throw missing(target) }
+    return (browser, CGPoint(x: x, y: y))
+  }
+
+  /// The mouse moved onto the element, where it stays: what shows on hover shows until the
+  /// mouse moves again.
+  public func hover(_ target: String, nth: Int = 0) throws -> CGPoint {
+    let (browser, point) = try mouse(over: target, nth: nth)
+    try browser.move(to: point)
+    return point
+  }
+
+  /// A real click at the element's centre, not its `click()`: whatever covers it takes the
+  /// click.
+  public func click(_ target: String, nth: Int = 0) throws -> CGPoint {
+    let (browser, point) = try mouse(over: target, nth: nth)
+    try browser.click(at: point)
     return point
   }
 
@@ -479,30 +558,13 @@ public final class WebSession {
   /// sign-in.
   public func setCookie(name: String, value: String, httpOnly: Bool, secure: Bool) throws {
     guard let host = URL(string: try url())?.host else { throw SimdeckError("the page has no host") }
-    _ = try inspector.send(
-      "Page.setCookie",
-      [
-        "cookie": [
-          "name": name, "value": value, "domain": host, "path": "/", "expires": 0, "session": true,
-          "httpOnly": httpOnly, "secure": secure, "sameSite": "Lax",
-        ]
-      ])
+    try page.setCookie(name: name, value: value, host: host, httpOnly: httpOnly, secure: secure)
     try navigate("location.reload()")
   }
 
-  /// The tab's viewport as WebKit renders it — the layout viewport: with the keyboard up,
-  /// its lower part is what is under the keyboard.
+  /// The page's viewport as its browser renders it.
   public func shot(to path: String, maxPixels: Int?) throws -> String {
-    let size = try evaluate("({ width: innerWidth, height: innerHeight })") as? [String: Any] ?? [:]
-    let reply = try inspector.send(
-      "Page.snapshotRect",
-      [
-        "x": 0, "y": 0, "width": size["width"] ?? 0, "height": size["height"] ?? 0,
-        "coordinateSystem": "Viewport",
-      ])
-    let dataURL = reply["dataURL"] as? String ?? ""
-    guard let comma = dataURL.firstIndex(of: ","), let png = Data(base64Encoded: String(dataURL[dataURL.index(after: comma)...]))
-    else { throw SimdeckError("WebKit returned no picture") }
+    let png = try page.snapshot()
     let file = URL(fileURLWithPath: path).standardizedFileURL
     try png.write(to: file)
     if let maxPixels {

@@ -1,4 +1,4 @@
-// The JavaScript simdeck sends to the page; Safari runs it. Every script runs with PRELUDE.
+// The JavaScript simdeck sends to the page; its browser runs it. Every script runs with PRELUDE.
 // Only what a person could reach counts: an element covered for good is not there (a
 // navigation stack keeps the covered screen in the DOM), one scrolled out of view or under
 // a small pinned bar still is (docs/web.md, «What counts as visible»).
@@ -120,6 +120,15 @@ enum PageScripts {
     layer.style.cssText = "position:fixed;left:0;top:0;width:" + innerWidth + "px;height:" + innerHeight + "px;z-index:2147483647;background:transparent"
     document.documentElement.appendChild(layer)
     return { x: box.left + box.width / 2, y: box.top + box.height / 2, width: layer.getBoundingClientRect().width }
+    """#
+
+  // Scrolled at once, whatever the page's `scroll-behavior`: the point is read right after.
+  static let centre = #"""
+    const el = find(arguments[0])[arguments[1]]
+    if (!el) return null
+    el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" })
+    const box = el.getBoundingClientRect()
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
     """#
 
   static let removeProbe = #"document.getElementById(arguments[0])?.remove()"#
