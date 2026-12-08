@@ -31,8 +31,11 @@ enum Daemon {
   static var directory: URL {
     FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches/simdeck")
   }
-  static var socketPath: String { directory.appendingPathComponent("daemon.sock").path }
-  static var infoPath: URL { directory.appendingPathComponent("daemon.json") }
+  // A build from the checkout keeps a daemon of its own: beside an installed simdeck each
+  // would end the other's on every call, a new dtuhidd connection a time (architecture.md).
+  static let name = simdeckVersion == "0.0.0-dev" ? "daemon-dev" : "daemon"
+  static var socketPath: String { directory.appendingPathComponent("\(name).sock").path }
+  static var infoPath: URL { directory.appendingPathComponent("\(name).json") }
 
   struct Info: Codable {
     let pid: Int32
@@ -73,6 +76,32 @@ enum Daemon {
   /// The command's exit code once the daemon ran it; nil when it could not, and the caller
   /// runs it itself.
   static func forward(_ arguments: [String]) -> Int32? {
+    guard let reply = ask(arguments) else { return nil }
+    FileHandle.standardOutput.write(Data(reply.out.utf8))
+    FileHandle.standardError.write(Data(reply.err.utf8))
+    return reply.code
+  }
+
+  /// What a quick command printed, run by the daemon — here when it cannot be reached.
+  static func answer(_ arguments: [String]) throws -> String {
+    var reply = ask(arguments)
+    if reply == nil {
+      Input.permitted = true
+      Output.capturing = true
+      Output.out = ""
+      Output.err = ""
+      let code = execute(arguments)
+      Output.capturing = false
+      reply = Reply(out: Output.out, err: Output.err, code: code)
+    }
+    guard let reply, reply.code == 0 else {
+      let said = (reply?.err ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+      throw SimdeckError(said.replacingOccurrences(of: "^simdeck: ", with: "", options: .regularExpression))
+    }
+    return reply.out.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  private static func ask(_ arguments: [String]) -> Reply? {
     let environment = ProcessInfo.processInfo.environment
     if environment["SIMDECK_NO_DAEMON"] != nil { return nil }
     guard DaemonCommands.runs(arguments) else { return nil }
@@ -86,9 +115,7 @@ enum Daemon {
     guard write(socket, body + Data("\n".utf8)), let line = readLine(socket),
       let reply = try? JSONDecoder().decode(Reply.self, from: line)
     else { return nil }
-    FileHandle.standardOutput.write(Data(reply.out.utf8))
-    FileHandle.standardError.write(Data(reply.err.utf8))
-    return reply.code
+    return reply
   }
 
   private static func ensureRunning() -> Bool {
@@ -148,6 +175,7 @@ enum Daemon {
     }
     try JSONEncoder().encode(Info(pid: getpid(), binary: binaryStamp)).write(to: infoPath)
     signal(SIGPIPE, SIG_IGN)
+    Input.permitted = true
     let home = FileManager.default.currentDirectoryPath
     while true {
       var poller = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)

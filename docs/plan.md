@@ -49,6 +49,12 @@ Shortcuts' search, iOS's «Open in …?» prompt read and cancelled.
   first press turns the display off, the second wakes it; a swipe up from the
   bottom edge on a sleeping display leaves it dimmed.
 
+- **The screen's orientation was out of reach for some minutes** (an iPad Pro simulator,
+  2026-12-08): first a read that never returned — SimulatorKit's `SimDeviceScreen` init
+  waiting on a queue of its own — then a minute of «out of reach», then fine. Not
+  reproduced since: with the daemon up or down, the display off, a debug build. A read now
+  gives up after 5 s, tries the screen's properties for a second, and names the step that
+  gave nothing.
 - **A desktop browser's dialogs and new tabs.** A JavaScript `alert` holds the
   page with nothing to answer it, and a tab the page opens is not followed
   ([web.md](web.md), «A desktop browser»).

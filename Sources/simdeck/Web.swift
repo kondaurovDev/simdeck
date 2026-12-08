@@ -114,9 +114,18 @@ func runWeb(_ arguments: Arguments) throws {
   case "tap":
     let what = try target(1, "tap <target>")
     if arguments.flags.contains("--touch") {
-      let point = try WebSession.current().touch(
-        what, nth: nth, hold: try arguments.number("--hold", default: 0.05))
-      emit("touched \(what) at \(Int(point.x)),\(Int(point.y))")
+      // The page is this process's; the hit test and the touch are the daemon's, on its one
+      // HID connection per simulator (docs/architecture.md, «Input: why dtuhidd»).
+      let session = try WebSession.current()
+      let probe = try session.probe(what, nth: nth)
+      defer { session.removeProbe(probe) }
+      let device = ["--device", probe.udid]
+      let found = try Daemon.answer(
+        ["page-point", probe.label, String(probe.x), String(probe.y), String(probe.width)] + device)
+      session.removeProbe(probe)
+      let hold = String(try arguments.number("--hold", default: 0.05))
+      _ = try Daemon.answer(["tap"] + found.split(separator: " ").map(String.init) + ["--hold", hold] + device)
+      emit("touched \(what) at \(found.split(separator: " ").compactMap { Double($0) }.map { String(Int($0)) }.joined(separator: ","))")
     } else {
       try WebSession.current().tap(what, nth: nth)
       emit("tapped \(what)")

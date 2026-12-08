@@ -28,6 +28,9 @@ layer laid over the viewport for a moment (`innerWidth` × `innerHeight`, labell
 for accessibility): the hit test reports its frame in screen points — the layout
 viewport, which a scrolled page with the keyboard up puts partly above the
 screen — and the element's centre is scaled from it, on any turn of the device.
+The hit test and the touch itself are the background process's, on its one
+connection to the simulator's input service ([architecture.md](architecture.md),
+«Input: why dtuhidd»).
 
 `web tree` lists what a person could reach: role, target, text, what a field
 holds, state, one line each, nested as on the page; `--json` for a script. A

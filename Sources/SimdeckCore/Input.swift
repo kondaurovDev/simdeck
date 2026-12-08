@@ -15,7 +15,7 @@ public final class Input {
   private var invalid = false
   private let queue = DispatchQueue(label: "simdeck.input")
 
-  public init(_ simulator: Simulator) throws {
+  private init(_ simulator: Simulator) throws {
     self.simulator = simulator
     screen = simulator.screen
     connection = try Input.connect(simulator)
@@ -26,8 +26,16 @@ public final class Input {
   // (dtuhidd restarted, the simulator rebooted) is made again.
   private static var connections: [String: Input] = [:]
 
+  /// Whether this process may open a connection: the daemon, and a command the daemon could
+  /// not take. dtuhidd keeps something of every connection, so one opened by a command of
+  /// its own is a leak (docs/architecture.md, «Input: why dtuhidd») — it fails instead.
+  public static var permitted = false
+
   public static func `for`(_ simulator: Simulator) throws -> Input {
     if let input = connections[simulator.udid], !input.invalid { return input }
+    guard permitted else {
+      throw SimdeckError("a simdeck bug: this command sends input from a process of its own, not through the daemon")
+    }
     let input = try Input(simulator)
     connections[simulator.udid] = input
     return input

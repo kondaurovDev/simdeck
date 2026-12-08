@@ -423,40 +423,55 @@ public final class WebSession {
     if try script(PageScripts.tap, [target, nth]) as? Bool != true { throw missing(target) }
   }
 
-  /// A real touch on the element, not its `click()`: what covers it, its size under a
-  /// finger and the keyboard over it count as they do for a person. The page's coordinates
-  /// become the screen's through a layer laid over the viewport for a moment, whose frame
-  /// the accessibility hit test reports in screen points.
-  public func touch(_ target: String, nth: Int = 0, hold: TimeInterval = 0.05) throws -> CGPoint {
+  /// Where a real touch on the element lands, for the simulator's touch — not the element's
+  /// `click()`: what covers it, its size under a finger and the keyboard over it count as
+  /// they do for a person. The page's coordinates become the screen's through a layer laid
+  /// over the viewport, which stays until `removeProbe`: the accessibility hit test reports
+  /// its frame in screen points.
+  public struct Probe {
+    public let udid: String
+    public let label: String
+    /// The element's centre and the viewport's width, in the page's pixels.
+    public let x, y, width: Double
+
+    public init(udid: String, label: String, x: Double, y: Double, width: Double) {
+      self.udid = udid
+      self.label = label
+      self.x = x
+      self.y = y
+      self.width = width
+    }
+  }
+
+  public func probe(_ target: String, nth: Int = 0) throws -> Probe {
     guard let udid else {
       throw SimdeckError("a touch needs the simulator — a desktop browser takes the mouse: simdeck web click <target>")
     }
     still()
-    let probe = "simdeck-probe-\(UUID().uuidString)"
-    guard let page = try script(PageScripts.touchProbe, [target, nth, probe]) as? [String: Any],
+    let label = "simdeck-probe-\(UUID().uuidString)"
+    guard let page = try script(PageScripts.touchProbe, [target, nth, label]) as? [String: Any],
       let x = (page["x"] as? NSNumber)?.doubleValue, let y = (page["y"] as? NSNumber)?.doubleValue,
       let width = (page["width"] as? NSNumber)?.doubleValue, width > 0
     else { throw missing(target) }
-    defer { _ = try? script(PageScripts.removeProbe, [probe]) }
-    let simulator = try Simulator.find(udid)
+    return Probe(udid: udid, label: label, x: x, y: y, width: width)
+  }
+
+  public func removeProbe(_ probe: Probe) { _ = try? script(PageScripts.removeProbe, [probe.label]) }
+
+  /// The screen point of a page point, by the probe's layer on screen.
+  public static func screenPoint(of probe: Probe, on simulator: Simulator) throws -> CGPoint {
     let screen = try simulator.uprightScreen()
-    var layer: Element?
     for point in [
       CGPoint(x: screen.width / 2, y: screen.height / 2),
       CGPoint(x: screen.width / 2, y: screen.height / 3),
       CGPoint(x: screen.width / 2, y: screen.height * 2 / 3),
     ] {
-      if let hit = try? Accessibility.element(at: point, in: simulator), hit.label == probe {
-        layer = hit
-        break
+      if let layer = try? Accessibility.element(at: point, in: simulator), layer.label == probe.label {
+        let scale = layer.frame.width / probe.width
+        return CGPoint(x: layer.frame.x + probe.x * scale, y: layer.frame.y + probe.y * scale)
       }
     }
-    guard let layer else { throw SimdeckError("the page's viewport was not found on screen") }
-    _ = try? script(PageScripts.removeProbe, [probe])
-    let scale = layer.frame.width / width
-    let point = CGPoint(x: layer.frame.x + x * scale, y: layer.frame.y + y * scale)
-    try Input.for(simulator).tap(point, hold: hold)
-    return point
+    throw SimdeckError("the page's viewport was not found on screen")
   }
 
   private func mouse(over target: String, nth: Int) throws -> (browser: ChromiumPage, point: CGPoint) {

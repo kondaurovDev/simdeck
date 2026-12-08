@@ -71,7 +71,32 @@ extension Simulator {
   }
 
   /// The interface's orientation now, from SimulatorKit's screen.
+  ///
+  /// SimulatorKit has been seen not to answer for minutes (an iPad, 2026-12-08: its init
+  /// waiting on a queue of its own): the read runs beside the main thread, which serves its
+  /// queue meanwhile, and gives up after 5 s.
   public func orientation() throws -> Orientation {
+    let done = DispatchSemaphore(value: 0)
+    let guarded = NSLock()
+    var answer: Result<Orientation, Error>?
+    Thread.detachNewThread {
+      let read = Result { try self.readOrientation() }
+      guarded.lock()
+      answer = read
+      guarded.unlock()
+      done.signal()
+    }
+    let deadline = Date().addingTimeInterval(5)
+    while done.wait(timeout: .now() + (Thread.isMainThread ? 0.002 : 5)) == .timedOut {
+      if Date() > deadline { throw SimdeckError("the simulator's screen did not answer in 5 s") }
+      if Thread.isMainThread { CFRunLoopRunInMode(.defaultMode, 0.002, true) }
+    }
+    guarded.lock()
+    defer { guarded.unlock() }
+    return try answer!.get()
+  }
+
+  private func readOrientation() throws -> Orientation {
     Frameworks.load()
     guard let screenClass = NSClassFromString("SimulatorKit.SimDeviceScreen") else {
       throw SimdeckError("SimulatorKit's SimDeviceScreen is out of reach")
@@ -79,15 +104,31 @@ extension Simulator {
     typealias Init = @convention(c) (Unmanaged<AnyObject>, Selector, AnyObject, Int) -> Unmanaged<AnyObject>?
     typealias UInt32Getter = @convention(c) (AnyObject, Selector) -> UInt32
     let selector = NSSelectorFromString("initWithDevice:screenID:")
+    // Which step gave nothing is the only trace of a failure that does not repeat.
+    func missing(_ what: String) -> SimdeckError { SimdeckError("the screen's orientation is out of reach: \(what)") }
     guard let initMethod = class_getMethodImplementation(screenClass, selector),
       let screen = unsafeBitCast(initMethod, to: Init.self)(
-        .passRetained(screenClass.alloc()), selector, device, 1)?.takeRetainedValue(),
-      let display = ObjC.get(screen, "screen"),
-      let properties = ObjC.get(display, "screenProperties"),
-      let (getter, getterSelector) = ObjC.method(properties, "uiOrientation", as: UInt32Getter.self),
-      let orientation = Orientation(interface: getter(properties, getterSelector))
-    else { throw SimdeckError("the screen's orientation is out of reach") }
-    return orientation
+        .passRetained(screenClass.alloc()), selector, device, 1)?.takeRetainedValue()
+    else { throw missing("SimDeviceScreen gave no screen 1") }
+    guard let display = ObjC.get(screen, "screen") else { throw missing("the screen has no display") }
+    // The properties come a moment after the screen: unknown (0) until then.
+    let deadline = Date().addingTimeInterval(1)
+    while true {
+      do {
+        guard let properties = ObjC.get(display, "screenProperties") else {
+          throw missing("the display has no properties")
+        }
+        guard let (getter, getterSelector) = ObjC.method(properties, "uiOrientation", as: UInt32Getter.self) else {
+          throw missing("the properties name no uiOrientation")
+        }
+        let value = getter(properties, getterSelector)
+        guard let orientation = Orientation(interface: value) else { throw missing("uiOrientation is \(value)") }
+        return orientation
+      } catch {
+        if Date() > deadline { throw error }
+        Thread.sleep(forTimeInterval: 0.05)
+      }
+    }
   }
 
   /// Turns the device as Simulator's Device → Rotate does: a device-orientation GSEvent on

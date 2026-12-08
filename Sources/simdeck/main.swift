@@ -142,6 +142,14 @@ func run(_ arguments: Arguments) throws {
     let element = try Accessibility.element(at: at, in: simulator)
     if json { return try printJSON(element) }
     emit(describe(element))
+  case "page-point":
+    // `web tap --touch` asks where its page point is on screen (Web.swift).
+    guard rest.count == 4, let x = Double(rest[rest.startIndex + 1]), let y = Double(rest[rest.startIndex + 2]),
+      let width = Double(rest[rest.startIndex + 3])
+    else { throw SimdeckError("page-point <probe> <x> <y> <width>") }
+    let probe = WebSession.Probe(udid: simulator.udid, label: rest[rest.startIndex], x: x, y: y, width: width)
+    let point = try WebSession.screenPoint(of: probe, on: simulator)
+    emit("\(point.x) \(point.y)")
   case "tap":
     let hold = try arguments.number("--hold", default: 0.05)
     if let at = point(rest) {
@@ -317,7 +325,9 @@ func run(_ arguments: Arguments) throws {
     emit("uninstalled \(bundleId)")
   case "open":
     guard rest.count == 1, let url = rest.first else { throw SimdeckError("open <url>") }
-    let answered = try Apps.open(url, on: simulator)
+    let answered = try Apps.open(url, on: simulator) { point in
+      _ = try Daemon.answer(["tap", String(Double(point.x)), String(Double(point.y)), "--device", simulator.udid])
+    }
     emit("opened \(url)\(answered ? " — «Open» pressed" : "")")
   default:
     throw SimdeckError("no command \(command) — simdeck help")
@@ -355,5 +365,8 @@ case "daemon":
   default: print("daemon status|stop")
   }
 default:
-  exit(Daemon.forward(arguments) ?? execute(arguments))
+  if let code = Daemon.forward(arguments) { exit(code) }
+  // A quick command the daemon could not take is run here, with a connection of its own.
+  Input.permitted = DaemonCommands.runs(arguments)
+  exit(execute(arguments))
 }

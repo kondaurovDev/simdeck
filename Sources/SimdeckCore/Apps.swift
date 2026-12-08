@@ -53,12 +53,17 @@ public enum Apps {
     try simctl(["uninstall", simulator.udid, bundleId])
   }
 
-  /// Opened, and iOS's «Open in "<App>"?» answered when it comes (a second or so).
-  /// True when the question was answered.
+  /// Opened, and iOS's «Open in "<App>"?» answered when it comes (a second or so) by `tap`
+  /// on its button — the caller's, since a touch is the daemon's to send. True when the
+  /// question was answered.
   @discardableResult
-  public static func open(_ url: String, on simulator: Simulator) throws -> Bool {
+  public static func open(_ url: String, on simulator: Simulator, tap: (CGPoint) throws -> Void) throws -> Bool {
     try simctl(["openurl", simulator.udid, url])
-    let deadline = Date().addingTimeInterval(1.5)
+    var deadline = Date().addingTimeInterval(1.5)
+    // A touch while the question slides in is lost: its button is pressed once it stands
+    // where it stood a moment before.
+    var seen: CGPoint?
+    var since = Date()
     while Date() < deadline {
       Thread.sleep(forTimeInterval: 0.25)
       guard let root = try? Accessibility.frontmost(simulator, timeout: 0) else { continue }
@@ -66,8 +71,13 @@ public enum Apps {
       guard elements.contains(where: { ($0.label ?? "").hasPrefix("Open in") }),
         let button = elements.first(where: { $0.role == "Button" && $0.label == "Open" })
       else { continue }
-      try Input.for(simulator).tap(button.frame.center)
-      return true
+      if seen == button.frame.center, Date().timeIntervalSince(since) >= 0.4 {
+        try tap(button.frame.center)
+        return true
+      }
+      if seen == nil { deadline = deadline.addingTimeInterval(1) }
+      if seen != button.frame.center { since = Date() }
+      seen = button.frame.center
     }
     return false
   }

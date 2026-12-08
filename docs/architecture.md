@@ -46,6 +46,20 @@ spawn <udid> log show --predicate 'process == "dtuhidd"' --last 1m | grep -c
 ClientServiceNotification` after a tap — none through the daemon, six per subscriber from a
 process of its own (`SIMDECK_NO_DAEMON=1`).
 
+**Kept by the connection, not by a list (2026-12-08).** The list of command words left two
+doors open. `web tap --touch`: a `web` command runs in its caller's process, and its touch
+connected from there, a subscriber a touch — an iPad's `dtuhidd` answered a new connection
+with 1,725 notifications, some 290 subscribers. And `open`, whose tap on iOS's «Open in …?»
+did the same. `Input.for` now refuses to connect in a process that is neither the daemon nor
+running a quick command the daemon could not take (`Input.permitted`): a new path fails on
+its first run instead of leaking. `web tap --touch` asks the daemon where its page point is
+on screen (the hidden `page-point`) and for the tap; `open` asks it for the tap
+(`Daemon.answer`) — once the prompt's button has stood still for 0.4 s, since a touch while
+the prompt slides in is lost, which the old connection's own start-up had hidden. A build
+from the checkout (version `0.0.0-dev`) keeps a daemon of its own (`daemon-dev.sock`):
+beside an installed simdeck each ended the other's daemon on every call, a connection a
+time.
+
 ## Accessibility: what to expect
 
 - An app launched fresh answers with an empty element until some automation

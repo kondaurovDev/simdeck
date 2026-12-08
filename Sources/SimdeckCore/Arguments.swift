@@ -43,7 +43,7 @@ public enum DaemonCommands {
   // agent's or device's commands. Every command that touches the HID service is among them.
   public static let quick: Set<String> = [
     "tree", "at", "tap", "swipe", "scroll", "back", "key", "button", "keyboard", "type", "alert", "screen",
-    "orientation",
+    "orientation", "page-point",
   ]
 
   // By the command, never the first word: `--device X tap` went around the daemon, a new
