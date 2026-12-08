@@ -48,8 +48,30 @@ public enum Chromium {
     var executable: String
     var window: Window
     var shown: Bool
+    // Added after 0.4.0, whose session files are still read.
+    var dark: Bool?
+    /// A profile kept between sessions, by its name; nil for the session's own.
+    var kept: String?
+    /// The tabs in the order the session met them: the browser lists them in none.
+    var tabs: [String]?
 
     var name: String { URL(fileURLWithPath: executable).lastPathComponent }
+  }
+
+  /// The browser's tabs in the order they were first seen: `known` first, as it stood, then
+  /// the new ones.
+  static func ordered(_ tabs: [Tab], known: [String]) -> [Tab] {
+    let old = known.compactMap { id in tabs.first { $0.id == id } }
+    return old + tabs.filter { !known.contains($0.id) }
+  }
+
+  /// A tab of the browser, as `web tabs` lists it.
+  public struct Tab: Codable, Equatable {
+    public let id: String
+    public let url: String
+    public let title: String
+    /// The tab whose page opened it.
+    public let opener: String?
   }
 
   // MARK: - The browser on disk
@@ -85,10 +107,12 @@ public enum Chromium {
 
   // MARK: - Starting and ending
 
-  static func arguments(profile: String, window: Window, shown: Bool) -> [String] {
+  static func arguments(profile: String, window: Window, shown: Bool, dark: Bool) -> [String] {
     var list = [
       "--user-data-dir=\(profile)", "--remote-debugging-port=0",
       "--window-size=\(window.width),\(window.height)", "--force-device-scale-factor=\(window.scale)",
+      // Said either way: a browser left to itself takes the Mac's appearance.
+      "--blink-settings=preferredColorScheme=\(dark ? 0 : 1)",
       "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-background-networking",
       // A new profile asks the login keychain for «Chrome Safe Storage» otherwise.
       "--use-mock-keychain", "--password-store=basic",
@@ -100,20 +124,34 @@ public enum Chromium {
     return list + ["about:blank"]
   }
 
-  /// A browser of the session's own, its one tab blank: `profile` is made anew.
-  static func launch(executable: String, profile: URL, window: Window, shown: Bool) throws -> Running {
-    try? FileManager.default.removeItem(at: profile)
+  /// A browser of the session's own, its one tab blank. `profile` is made anew, unless it is
+  /// one `kept` between sessions under that name.
+  static func launch(executable: String, profile: URL, window: Window, shown: Bool, dark: Bool, kept: String?)
+    throws -> Running
+  {
+    if kept == nil { try? FileManager.default.removeItem(at: profile) }
     try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
-    try writePreferences(in: profile)
-    let pid = try Detached.spawn([executable] + arguments(profile: profile.path, window: window, shown: shown))
+    // The file is the browser's own once it has run.
+    if !FileManager.default.fileExists(atPath: profile.appendingPathComponent("Default/Preferences").path) {
+      try writePreferences(in: profile)
+    }
+    // A browser already on this profile takes the new one's place and the new one quits.
+    try? FileManager.default.removeItem(at: profile.appendingPathComponent("DevToolsActivePort"))
+    let pid = try Detached.spawn(
+      [executable] + arguments(profile: profile.path, window: window, shown: shown, dark: dark))
+    var running = Running(
+      pid: pid, port: 0, target: "", profile: profile.path, executable: executable, window: window, shown: shown,
+      dark: dark, kept: kept)
     do {
-      let door = try debuggingPort(in: profile, of: pid)
-      let target = try firstTab(port: door.port, browser: door.path)
-      return Running(
-        pid: pid, port: door.port, target: target, profile: profile.path, executable: executable, window: window,
-        shown: shown)
+      let door: (port: Int, path: String)
+      do { door = try debuggingPort(in: profile, of: pid) } catch {
+        throw kept.map { SimdeckError("\(error) — is the profile \($0) open in another browser?") } ?? error
+      }
+      running.port = door.port
+      running.target = try firstTab(port: door.port, browser: door.path)
+      return running
     } catch {
-      end(pid: pid, profile: profile.path)
+      end(running)
       throw error
     }
   }
@@ -171,13 +209,45 @@ public enum Chromium {
     return kill(pid, 0) == 0
   }
 
-  /// The browser asked to quit, killed with its helpers when it does not; its profile removed.
-  static func end(pid: Int32, profile: String) {
+  /// The browser asked to quit, killed with its helpers when it does not; its profile
+  /// removed unless it is a kept one.
+  static func end(_ running: Running) {
+    let pid = running.pid
+    // Asked by the protocol first: a kept profile's cookies reach the disk on a quit of
+    // the browser's own, not on a signal.
+    if alive(pid), running.kept != nil, running.port != 0,
+      let browser = try? ChromiumPage(port: running.port, path: "/devtools/page/\(running.target)")
+    {
+      _ = try? browser.send("Browser.close", timeout: 3)
+      let asked = Date().addingTimeInterval(5)
+      while alive(pid), Date() < asked { Thread.sleep(forTimeInterval: 0.05) }
+    }
     if alive(pid) { kill(pid, SIGTERM) }
     let deadline = Date().addingTimeInterval(5)
     while alive(pid), Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
     if alive(pid) { kill(-pid, SIGKILL) }
-    try? FileManager.default.removeItem(atPath: profile)
+    if running.kept == nil { try? FileManager.default.removeItem(atPath: running.profile) }
+  }
+
+  // MARK: - Kept profiles
+
+  /// Profiles kept between sessions: a sign-in made once by hand stays. Not in the caches,
+  /// which the system may empty.
+  static var profiles: URL {
+    if let custom = ProcessInfo.processInfo.environment["SIMDECK_PROFILE_DIR"] { return URL(fileURLWithPath: custom) }
+    return FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent("Library/Application Support/simdeck/profiles")
+  }
+
+  static func keptProfile(_ name: String) throws -> URL {
+    guard name.range(of: "^[A-Za-z0-9][A-Za-z0-9._-]*$", options: .regularExpression) != nil else {
+      throw SimdeckError("a profile's name is letters, digits, dots and dashes: \(name.debugDescription)")
+    }
+    return profiles.appendingPathComponent(name)
+  }
+
+  public static func keptProfiles() -> [String] {
+    ((try? FileManager.default.contentsOfDirectory(atPath: profiles.path)) ?? []).filter { !$0.hasPrefix(".") }.sorted()
   }
 }
 
@@ -214,8 +284,48 @@ final class ChromiumPage: PageChannel {
     socket = WebSocket(url)
   }
 
+  /// A tab: its dialogs are answered by the command that raises them.
   convenience init(_ running: Chromium.Running) throws {
     try self.init(port: running.port, path: "/devtools/page/\(running.target)")
+    lasting = running.kept != nil
+    // Without the Page domain a dialog is the browser's own, and nothing can answer it;
+    // one that opened between two commands is that, and the page does not answer.
+    do { try send("Page.enable", timeout: 5) } catch { held = true }
+  }
+
+  /// How a JavaScript dialog is answered, and what a `prompt` is given.
+  struct Answer: Equatable {
+    var accept = true
+    var text: String?
+
+    /// `accept`, `dismiss`, or the text a `prompt` is answered with.
+    init(_ word: String? = nil) {
+      switch word {
+      case nil, "accept": break
+      case "dismiss": accept = false
+      default: text = word
+      }
+    }
+  }
+
+  var answer = Answer()
+  /// The dialogs answered on this connection, as a person would read them.
+  private(set) var dialogs: [String] = []
+  private var held = false
+
+  private func answerDialog(_ opening: [String: Any]) throws {
+    // An accepted prompt is given its own default unless told: the protocol's is "".
+    let text = answer.text ?? opening["defaultPrompt"] as? String ?? ""
+    let params: [String: Any] = ["accept": answer.accept, "promptText": text]
+    nextId += 1
+    let body = try JSONSerialization.data(withJSONObject: [
+      "id": nextId, "method": "Page.handleJavaScriptDialog", "params": params,
+    ])
+    try socket.send(String(decoding: body, as: UTF8.self))
+    let kind = opening["type"] as? String ?? "dialog"
+    let said = (opening["message"] as? String ?? "").debugDescription
+    let given = kind == "prompt" && answer.accept ? " with \(text.debugDescription)" : ""
+    dialogs.append("\(kind) \(said) — \(answer.accept ? "accepted" : "dismissed")\(given)")
   }
 
   func close() { socket.close() }
@@ -229,9 +339,11 @@ final class ChromiumPage: PageChannel {
     try socket.send(String(decoding: body, as: UTF8.self))
     let deadline = Date().addingTimeInterval(timeout)
     while let text = try socket.read(until: deadline) {
-      guard let reply = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
-        reply["id"] as? Int == id
-      else { continue }
+      guard let reply = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { continue }
+      if reply["method"] as? String == "Page.javascriptDialogOpening" {
+        try answerDialog(reply["params"] as? [String: Any] ?? [:])
+      }
+      guard reply["id"] as? Int == id else { continue }
       if let error = reply["error"] {
         throw SimdeckError("\(method): \((error as? [String: Any])?["message"] as? String ?? "\(error)")")
       }
@@ -254,10 +366,23 @@ final class ChromiumPage: PageChannel {
   }
 
   func evaluate(_ expression: String) throws -> Any? {
-    try ChromiumPage.value(
+    if held {
+      throw SimdeckError(
+        "the page does not answer — a dialog that opened between two commands holds it, and nothing answers that one: simdeck web open <url> loads the page anew")
+    }
+    return try ChromiumPage.value(
       of: send(
         "Runtime.evaluate",
         ["expression": expression, "awaitPromise": true, "returnByValue": true, "userGesture": true], timeout: 30))
+  }
+
+  func navigate(to url: String) throws {
+    let reply = try send("Page.navigate", ["url": url], timeout: 30)
+    if let refused = reply["errorText"] as? String, !refused.isEmpty {
+      throw SimdeckError("\(url) did not load: \(refused)")
+    }
+    // A page a dialog held is let go by the navigation.
+    held = false
   }
 
   func cookies() throws -> [PageCookie] {
@@ -272,13 +397,16 @@ final class ChromiumPage: PageChannel {
     try send("Network.deleteCookies", ["name": cookie.name, "domain": cookie.domain, "path": cookie.path])
   }
 
+  /// A kept profile's cookie outlives the browser: one without an end goes when it quits.
+  var lasting = false
+
   func setCookie(name: String, value: String, host: String, httpOnly: Bool, secure: Bool) throws {
-    let reply = try send(
-      "Network.setCookie",
-      [
-        "name": name, "value": value, "domain": host, "path": "/", "httpOnly": httpOnly, "secure": secure,
-        "sameSite": "Lax",
-      ])
+    var cookie: [String: Any] = [
+      "name": name, "value": value, "domain": host, "path": "/", "httpOnly": httpOnly, "secure": secure,
+      "sameSite": "Lax",
+    ]
+    if lasting { cookie["expires"] = Date().addingTimeInterval(365 * 86400).timeIntervalSince1970 }
+    let reply = try send("Network.setCookie", cookie)
     if reply["success"] as? Bool == false { throw SimdeckError("the browser refused the cookie \(name)") }
   }
 
@@ -308,6 +436,22 @@ final class ChromiumPage: PageChannel {
         "bounds": ["width": outerWidth + window.width - width, "height": outerHeight + window.height - height],
       ])
   }
+
+  // MARK: - Tabs
+
+  func tabs() throws -> [Chromium.Tab] {
+    (try send("Target.getTargets")["targetInfos"] as? [[String: Any]] ?? []).compactMap { info in
+      guard info["type"] as? String == "page", let id = info["targetId"] as? String else { return nil }
+      return Chromium.Tab(
+        id: id, url: info["url"] as? String ?? "", title: info["title"] as? String ?? "",
+        opener: (info["openerId"] as? String).flatMap { $0.isEmpty ? nil : $0 })
+    }
+  }
+
+  /// In front: a tab behind another is hidden, its frames paused.
+  func activate(_ tab: String) throws { try send("Target.activateTarget", ["targetId": tab]) }
+
+  func close(_ tab: String) throws { try send("Target.closeTarget", ["targetId": tab]) }
 
   // MARK: - The mouse
 

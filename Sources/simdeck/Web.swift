@@ -7,7 +7,8 @@ let webUsage = """
     simdeck web start [url] [--fresh]    take the tab on screen (send it to url); --fresh clears cookies and storage
     simdeck web start --app <bundle-id>  the web view that app shows (isInspectable = true); the rest is the same
     simdeck web start <url> --browser chrome   a desktop browser of the session's own, no window: chrome, chromium,
-                                         brave, edge or a path; --window 1440x900[@2] its viewport, --show a window
+                                         brave, edge or a path; --window 1440x900[@2] its viewport, --show a window,
+                                         --dark its colours, --profile <name> a profile kept between sessions
     simdeck web tree                     what is on the page: role, target, text, value, state (--json)
     simdeck web open <url|/path>         navigate; a path is on the page's origin
     simdeck web tap <target>             scroll into view and click; --touch: a real touch on it
@@ -23,10 +24,16 @@ let webUsage = """
     simdeck web url                      the page's address
     simdeck web cookie <name> <value>    set for the page's host, then reload (--http-only, --secure)
     simdeck web shot <file.png>          the page as its browser renders it (--max <px> to scale down)
+    simdeck web tabs                     a desktop browser's tabs; web tab <n|text> moves the session to one,
+                                         web tab close closes its tab and goes back to the one that opened it
+    simdeck web profiles                 the kept profiles; web profiles rm <name> removes one
     simdeck web stop                     end this session
 
   SIMDECK_BROWSER and SIMDECK_WINDOW are --browser and --window for a start that names neither
   a device nor an app: a scenario written for the simulator, run in a desktop browser.
+
+  A dialog a command raises in a desktop browser (alert, confirm, prompt) is accepted and named
+  in the command's output; --dialog dismiss refuses it, --dialog <text> answers a prompt.
 
   --as <name> drives a second device in the same scenario (its own simulator and tab):
   simdeck web start <url> --as guest, then every guest call with --as guest.
@@ -54,6 +61,17 @@ func runWeb(_ arguments: Arguments) throws {
   let nth = Int(try arguments.number("--nth", default: 0))
   let timeout = try arguments.number("--timeout", default: 10)
 
+  // One page a command: its dialogs are answered as --dialog says and named once it ends.
+  var opened: WebSession?
+  func page() throws -> WebSession {
+    if let opened { return opened }
+    let session = try WebSession.current()
+    try session.answerDialogs(arguments.options["--dialog"])
+    opened = session
+    return session
+  }
+  defer { opened?.dialogs.forEach { emitError("\($0)\n") } }
+
   func target(_ count: Int = 1, _ usage: String) throws -> String {
     guard rest.count == count, let first = rest.first else { throw SimdeckError("web \(usage)") }
     return first
@@ -78,17 +96,25 @@ func runWeb(_ arguments: Arguments) throws {
     if let browser = arguments.options["--browser"] ?? (simulator == nil ? environment["SIMDECK_BROWSER"] : nil) {
       if let simulator { throw SimdeckError("\(simulator) is the simulator's — not with --browser") }
       let asked = arguments.options["--window"] ?? environment["SIMDECK_WINDOW"]
+      let options = WebSession.BrowserOptions(
+        window: try asked.map { try Chromium.Window($0) }, shown: arguments.flags.contains("--show"),
+        dark: arguments.flags.contains("--dark"), profile: arguments.options["--profile"])
       let started = try WebSession.start(
-        url: url, browser: browser, window: try asked.map { try Chromium.Window($0) },
-        shown: arguments.flags.contains("--show"), fresh: arguments.flags.contains("--fresh"))
+        url: url, browser: browser, options: options, fresh: arguments.flags.contains("--fresh"))
       let window = started.window
-      let size = "\(window.width)×\(window.height)\(window.scale == 1 ? "" : " @\(window.scale)")"
-      emit(
-        "a \(started.browser) session\(started.reused ? ", the one running" : ""), \(size)\(url.map { ", at \($0)" } ?? "")")
+      var said = ["a \(started.browser) session"]
+      if started.reused { said.append("the one running") }
+      said.append("\(window.width)×\(window.height)\(window.scale == 1 ? "" : " @\(window.scale)")")
+      if options.dark { said.append("dark") }
+      if let profile = options.profile { said.append("the profile \(profile)") }
+      if let url { said.append("at \(url)") }
+      emit(said.joined(separator: ", "))
       return
     }
-    if arguments.options["--window"] != nil || arguments.flags.contains("--show") {
-      throw SimdeckError("--window and --show need --browser")
+    if let other = ["--window", "--profile"].first(where: { arguments.options[$0] != nil })
+      ?? ["--show", "--dark"].first(where: { arguments.flags.contains($0) })
+    {
+      throw SimdeckError("\(other) needs --browser")
     }
     let started = try WebSession.start(
       url: url, device: arguments.options["--device"], fresh: arguments.flags.contains("--fresh"),
@@ -103,20 +129,20 @@ func runWeb(_ arguments: Arguments) throws {
     WebSession.stop()
     emit("stopped")
   case "open":
-    emit("opened \(try WebSession.current().open(try target(1, "open <url|/path>")))")
+    emit("opened \(try page().open(try target(1, "open <url|/path>")))")
   case "tree":
     guard rest.isEmpty else { throw SimdeckError("web tree") }
-    let nodes = try WebSession.current().tree()
+    let nodes = try page().tree()
     if json { return try printJSON(nodes) }
     for node in nodes { emit(describe(node)) }
   case "url":
-    emit(try WebSession.current().url())
+    emit(try page().url())
   case "tap":
     let what = try target(1, "tap <target>")
     if arguments.flags.contains("--touch") {
       // The page is this process's; the hit test and the touch are the daemon's, on its one
       // HID connection per simulator (docs/architecture.md, «Input: why dtuhidd»).
-      let session = try WebSession.current()
+      let session = try page()
       let probe = try session.probe(what, nth: nth)
       defer { session.removeProbe(probe) }
       let device = ["--device", probe.udid]
@@ -127,20 +153,44 @@ func runWeb(_ arguments: Arguments) throws {
       _ = try Daemon.answer(["tap"] + found.split(separator: " ").map(String.init) + ["--hold", hold] + device)
       emit("touched \(what) at \(found.split(separator: " ").compactMap { Double($0) }.map { String(Int($0)) }.joined(separator: ","))")
     } else {
-      try WebSession.current().tap(what, nth: nth)
+      try page().tap(what, nth: nth)
       emit("tapped \(what)")
+    }
+  case "tabs":
+    guard rest.isEmpty else { throw SimdeckError("web tabs") }
+    let (all, current) = try page().tabs()
+    if json { return try printJSON(all) }
+    for (index, tab) in all.enumerated() {
+      emit("\(index + 1) \(tab.id == current ? "*" : " ") \(tab.url)\(tab.title.isEmpty ? "" : "  \(tab.title.debugDescription)")")
+    }
+  case "tab":
+    let pick = try target(1, "tab <n|text> | tab close")
+    if pick == "close" {
+      let back = try page().closeTab()
+      emit("closed, now on \(back.url)")
+    } else {
+      emit("now on \(try page().switchTab(pick).url)")
+    }
+  case "profiles":
+    if rest.first == "rm" {
+      guard rest.count == 2 else { throw SimdeckError("web profiles rm <name>") }
+      try WebSession.removeProfile(rest[1])
+      emit("removed \(rest[1])")
+    } else {
+      guard rest.isEmpty else { throw SimdeckError("web profiles | web profiles rm <name>") }
+      Chromium.keptProfiles().forEach { emit($0) }
     }
   case "hover":
     let what = try target(1, "hover <target>")
-    let point = try WebSession.current().hover(what, nth: nth)
+    let point = try page().hover(what, nth: nth)
     emit("the mouse is over \(what) at \(Int(point.x)),\(Int(point.y))")
   case "click":
     let what = try target(1, "click <target>")
-    let point = try WebSession.current().click(what, nth: nth)
+    let point = try page().click(what, nth: nth)
     emit("clicked \(what) at \(Int(point.x)),\(Int(point.y))")
   case "type":
     guard rest.count == 2 else { throw SimdeckError("web type <target> <text>") }
-    let value = try WebSession.current().type(rest[0], rest[1])
+    let value = try page().type(rest[0], rest[1])
     guard value.contains(rest[1]) else {
       throw SimdeckError("typed \(rest[1].debugDescription), \(rest[0]) holds \(value.debugDescription)")
     }
@@ -148,26 +198,26 @@ func runWeb(_ arguments: Arguments) throws {
     emit("typed \(rest[1].debugDescription) into \(rest[0])")
   case "key":
     let name = try target(1, "key enter|escape|tab")
-    try WebSession.current().key(name)
+    try page().key(name)
     emit("pressed \(name)")
   case "text":
-    emit(try WebSession.current().text(try target(1, "text <target>"), nth: nth))
+    emit(try page().text(try target(1, "text <target>"), nth: nth))
   case "texts":
-    let values = try WebSession.current().texts(try target(1, "texts <target>"))
+    let values = try page().texts(try target(1, "texts <target>"))
     if json { return try printJSON(values) }
     values.forEach { emit($0) }
   case "count":
-    emit(try WebSession.current().count(try target(1, "count <target>")))
+    emit(try page().count(try target(1, "count <target>")))
   case "wait":
     let what = try target(1, "wait <target>")
-    try WebSession.current().wait(what, seconds: timeout)
+    try page().wait(what, seconds: timeout)
     emit("found \(what)")
   case "gone":
     let what = try target(1, "gone <target>")
-    try WebSession.current().gone(what, seconds: timeout)
+    try page().gone(what, seconds: timeout)
     emit("gone \(what)")
   case "eval":
-    let value = try WebSession.current().evaluate(try target(1, "eval <js>"))
+    let value = try page().evaluate(try target(1, "eval <js>"))
     if json {
       // A script reads any value back: strings quoted, undefined as null.
       let data = try JSONSerialization.data(
@@ -185,13 +235,13 @@ func runWeb(_ arguments: Arguments) throws {
     }
   case "cookie":
     guard rest.count == 2 else { throw SimdeckError("web cookie <name> <value>") }
-    try WebSession.current().setCookie(
+    try page().setCookie(
       name: rest[0], value: rest[1], httpOnly: arguments.flags.contains("--http-only"),
       secure: arguments.flags.contains("--secure"))
     emit("cookie \(rest[0]) set")
   case "shot":
     let max = arguments.options["--max"].flatMap(Int.init)
-    emit(try WebSession.current().shot(to: try target(1, "shot <file.png>"), maxPixels: max))
+    emit(try page().shot(to: try target(1, "shot <file.png>"), maxPixels: max))
   default:
     throw SimdeckError("no web command \(command) — simdeck web help")
   }

@@ -64,6 +64,8 @@ simdeck web start http://localhost:3000/ --browser chrome --window 1920x1080
 simdeck web hover "#card"                          # the mouse stays on it
 simdeck web shot hover.png
 simdeck web click "#save"                          # a real click, where the element is
+simdeck web tap "#delete" --dialog dismiss         # its confirm() refused; accepted unless told
+simdeck web tabs                                   # the tabs; web tab 2 moves the session there
 simdeck web stop                                   # the browser quits
 ```
 
@@ -71,13 +73,44 @@ The browser is the session's own: a process started for it with an empty
 profile, never the person's Chrome with its sign-ins, and without a window
 unless `--show`. `--window` is the viewport in CSS pixels, 1440×900 unless
 given; `@2` (`1440x900@2`) renders it at a retina screen's density, which a
-page's `srcset` and a shot's pixels follow. A second `start` keeps the running
-browser, its cookies with it, when the browser and the window are the same;
-`--fresh` then clears it as it does a tab. `stop`, or 15 minutes idle, quits the
+page's `srcset` and a shot's pixels follow. Its colours are light, `--dark`
+makes them dark (`prefers-color-scheme`): said either way, since a browser left
+to itself takes the Mac's appearance and a check would follow the Mac. A second
+`start` keeps the running browser, its cookies with it, when the browser, the
+window, the colours and the profile are the same; `--fresh` then clears it as
+it does a tab. `stop`, or 15 minutes idle, quits the
 browser and removes its profile. A file the page saves lands in the profile
 (`~/Library/Caches/simdeck/web/chromium-<owner>/Downloads`), not in the
 person's Downloads. An address that does not answer fails the `start` or the
-`open`.
+`open` with the browser's reason (`net::ERR_CONNECTION_REFUSED`); a local
+`file://` page opens.
+
+**A kept profile.** `--profile <name>` starts the browser on a profile that
+stays (`~/Library/Application Support/simdeck/profiles/<name>`,
+`SIMDECK_PROFILE_DIR` moves the folder): a sign-in made once by hand in a
+`--show` window — a passkey, another site's login — is there on every later
+start, with or without a window. `stop` quits that browser by the protocol
+(`Browser.close`), so its cookies reach the disk, and leaves the profile; a
+cookie set by `web cookie` is given a year there, since one without an end goes
+when the browser quits. One browser a profile: a second session asking for it is
+told which session has it. `web profiles` lists them, `web profiles rm <name>`
+removes one. `--fresh` clears the page's site in a kept profile as it does in a
+tab.
+
+**Dialogs.** An `alert`, `confirm` or `prompt` a command raises is answered by
+that command and named after its output, on stderr: `confirm "Delete it?" —
+accepted`. Accepted unless told — a prompt with its own default; `--dialog
+dismiss` refuses, `--dialog <text>` answers a prompt with the text. A dialog
+that opens between two commands — from a timer, after a request — is the
+browser's own and nothing can answer it: the next command says the page does
+not answer, and `web open <url>` loads it anew.
+
+**Tabs.** A link or a script that opens a tab puts it in front, and the
+session's own behind it, paused: the error for an element not found says so.
+`web tabs` lists them, numbered in the order the session met them, the
+session's marked; `web tab <n>` (or a part of the address or title) moves the
+session there and brings that tab to the front; `web tab close` closes the
+session's tab and goes back to the one that opened it.
 
 `SIMDECK_BROWSER` and `SIMDECK_WINDOW` are `--browser` and `--window` for a
 `start` that names neither: a scenario written for the simulator runs in a
@@ -91,10 +124,9 @@ takes the click — what `tap --touch` is in the simulator; `tap` stays the
 element's `click()`. `tap --touch` needs the simulator, `hover` and `click` a
 desktop browser.
 
-Not there yet: a JavaScript dialog (`alert`, `confirm`) holds the page and
-nothing answers it; a tab the page opens is not followed; a browser without a
-window names itself `HeadlessChrome` in its user agent. Chromium only: Firefox
-and desktop Safari speak WebDriver, another protocol.
+Not there: a browser without a window names itself `HeadlessChrome` in its
+user agent. Chromium only: Firefox and desktop Safari speak WebDriver, another
+protocol.
 
 ## How it is built
 
@@ -109,8 +141,17 @@ it chose to `DevToolsActivePort` in its profile; the tab's WebSocket is
 `ws://127.0.0.1:<port>/devtools/page/<target>`, and on it JSON commands:
 `Runtime.evaluate` (which awaits a promise itself), `Network.getCookies`,
 `deleteCookies` and `setCookie`, `Page.captureScreenshot`,
-`Input.dispatchMouseEvent`. The WebSocket is Foundation's, read with a deadline
-like the Unix socket (`WebSocket.swift`). `--window-size` is the window's size,
+`Input.dispatchMouseEvent`, and `Page.navigate` for an address — a blank page
+may not send itself to a file through `location`, and the protocol names a
+refusal. The WebSocket is Foundation's, read with a deadline like the Unix
+socket (`WebSocket.swift`). Each command's connection enables the `Page` domain
+first: only then is a dialog an event (`Page.javascriptDialogOpening`) the
+command can answer while it waits for its own reply; a page that does not
+answer `Page.enable` in 5 s is held by a dialog opened with nobody connected.
+The tabs are the browser's page targets, asked for on the tab's own socket
+(`Target.getTargets`, `activateTarget`, `closeTarget`); the browser lists them
+in no steady order, so the session file keeps the order it met them in.
+`--blink-settings=preferredColorScheme` sets the colours. `--window-size` is the window's size,
 bars included, so the viewport is measured after the start and the window
 resized by the difference (`Browser.setWindowBounds`). The profile is given
 `--use-mock-keychain` — a new one asks the login keychain otherwise — and a

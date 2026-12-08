@@ -154,7 +154,7 @@ public final class WebSession {
         (try? FileManager.default.attributesOfItem(atPath: stateFile)[.modificationDate] as? Date)
         ?? .distantPast
       if Chromium.alive(running.pid), Date().timeIntervalSince(modified) < idle { continue }
-      Chromium.end(pid: running.pid, profile: running.profile)
+      Chromium.end(running)
       try? FileManager.default.removeItem(at: file)
       exit(0)
     }
@@ -205,7 +205,7 @@ public final class WebSession {
     kept = true
     let session = WebSession(page: inspector, udid: udid)
     if reused, let url {
-      try session.navigate("location.assign(\(jsonString(url)))", url: url)
+      try session.go(url)
     } else {
       try session.navigated(blank: app != nil)
     }
@@ -218,10 +218,51 @@ public final class WebSession {
     return (reused, udid)
   }
 
-  /// A desktop Chromium browser of this owner's own — no window unless `shown` — sent to
-  /// `url`. The one the owner already runs is kept when it is the same browser and window, its
-  /// cookies with it; a new one starts with an empty profile.
-  public static func start(url: String?, browser pick: String, window: Chromium.Window?, shown: Bool, fresh: Bool)
+  /// How a desktop browser is asked for: nil keeps what the running one has.
+  public struct BrowserOptions {
+    public var window: Chromium.Window?
+    public var shown = false
+    public var dark = false
+    /// A profile kept between sessions, by name; nil is an empty one of the session's own.
+    public var profile: String?
+
+    public init(window: Chromium.Window? = nil, shown: Bool = false, dark: Bool = false, profile: String? = nil) {
+      self.window = window
+      self.shown = shown
+      self.dark = dark
+      self.profile = profile
+    }
+  }
+
+  /// The other owners' live browser on a kept profile: two browsers cannot share one.
+  static func holder(ofProfile name: String) -> String? {
+    let manager = FileManager.default
+    for file in (try? manager.contentsOfDirectory(atPath: directory.path)) ?? []
+    where file.hasPrefix(prefix) && file != stateFile.lastPathComponent {
+      guard case .chromium(let running) = readState(directory.appendingPathComponent(file))?.browser,
+        running.kept == name, Chromium.alive(running.pid)
+      else { continue }
+      return String(file.dropFirst(prefix.count).dropLast(".json".count))
+    }
+    return nil
+  }
+
+  /// A kept profile's folder removed; not one a browser has open.
+  public static func removeProfile(_ name: String) throws {
+    let folder = try Chromium.keptProfile(name)
+    guard FileManager.default.fileExists(atPath: folder.path) else { throw SimdeckError("no profile \(name)") }
+    if case .chromium(let running) = readState()?.browser, running.kept == name, Chromium.alive(running.pid) {
+      throw SimdeckError("the profile \(name) is open in this session — simdeck web stop first")
+    }
+    if let other = holder(ofProfile: name) { throw SimdeckError("the profile \(name) is open in the session \(other)") }
+    try FileManager.default.removeItem(at: folder)
+  }
+
+  /// A desktop Chromium browser of this owner's own — no window unless shown — sent to
+  /// `url`. The one the owner already runs is kept when it is the same browser, window,
+  /// colours and profile, its cookies with it; a new one starts with an empty profile, or
+  /// with the kept one named.
+  public static func start(url: String?, browser pick: String, options: BrowserOptions, fresh: Bool)
     throws -> (reused: Bool, browser: String, window: Chromium.Window)
   {
     let executable = try Chromium.executable(pick)
@@ -229,15 +270,22 @@ public final class WebSession {
     var watcher: Int32?
     var reused = false
     if let state = readState(), case .chromium(let kept) = state.browser, Chromium.alive(kept.pid),
-      kept.executable == executable, kept.shown == shown, window == nil || window == kept.window
+      kept.executable == executable, kept.shown == options.shown, options.window == nil || options.window == kept.window,
+      (kept.dark ?? false) == options.dark, kept.kept == options.profile
     {
       running = kept
       watcher = alive(state.holder) ? state.holder : nil
       reused = true
     } else {
       guard url != nil else { throw SimdeckError("a browser starts at a URL: simdeck web start <url> --browser \(pick)") }
+      let folder = try options.profile.map(Chromium.keptProfile) ?? profile
+      if let name = options.profile, let other = holder(ofProfile: name) {
+        throw SimdeckError("the profile \(name) is open in the session \(other): one browser a profile")
+      }
       stop()
-      running = try Chromium.launch(executable: executable, profile: profile, window: window ?? .standard, shown: shown)
+      running = try Chromium.launch(
+        executable: executable, profile: folder, window: options.window ?? .standard, shown: options.shown,
+        dark: options.dark, kept: options.profile)
     }
     do {
       if watcher == nil { watcher = try spawnSelf(["web", "watch", stateFile.path, String(Int(idle))]) }
@@ -245,12 +293,13 @@ public final class WebSession {
       let page = try ChromiumPage(running)
       if !reused { try page.fit(running.window) }
       let session = WebSession(page: page, udid: nil)
-      if let url { try session.navigate("location.assign(\(jsonString(url)))", url: url) }
-      if fresh, reused { try session.clearProfile() }
+      if let url { try session.go(url) }
+      // A browser just started on a profile of its own has nothing to clear.
+      if fresh, reused || running.kept != nil { try session.clearProfile() }
     } catch {
       if !reused {
         release(watcher)
-        Chromium.end(pid: running.pid, profile: running.profile)
+        Chromium.end(running)
         try? FileManager.default.removeItem(at: stateFile)
       }
       throw error
@@ -293,7 +342,7 @@ public final class WebSession {
   public static func stop() {
     let state = readState()
     release(state?.holder)
-    if case .chromium(let running) = state?.browser { Chromium.end(pid: running.pid, profile: running.profile) }
+    if case .chromium(let running) = state?.browser { Chromium.end(running) }
     try? FileManager.default.removeItem(at: stateFile)
   }
 
@@ -379,6 +428,95 @@ public final class WebSession {
     if let url, (try? self.url())?.hasPrefix("chrome-error://") == true { throw SimdeckError("\(url) did not load") }
   }
 
+  /// To an address — by the protocol in a desktop browser, where a blank page may not send
+  /// itself to a file and a refused address is named; through `location` in the simulator.
+  func go(_ url: String) throws {
+    guard let browser = page as? ChromiumPage else {
+      return try navigate("location.assign(\(WebSession.jsonString(url)))", url: url)
+    }
+    // A page held by a dialog takes no script, and still goes where it is sent.
+    _ = try? evaluate("window.\(WebSession.mark) = true")
+    try browser.navigate(to: url)
+    try navigated(url: url)
+  }
+
+  // MARK: - A desktop browser's tabs and dialogs
+
+  private func browser(_ what: String) throws -> ChromiumPage {
+    guard let browser = page as? ChromiumPage else {
+      throw SimdeckError("\(what) a desktop browser's (simdeck web start <url> --browser chrome)")
+    }
+    return browser
+  }
+
+  /// How the dialogs a command raises are answered: `accept` unless told, `dismiss`, or
+  /// the text a `prompt` is given. In the simulator a dialog is Safari's own.
+  public func answerDialogs(_ word: String?) throws {
+    guard let word else { return }
+    try browser("--dialog is").answer = ChromiumPage.Answer(word)
+  }
+
+  /// The dialogs this command's page raised, each with its answer.
+  public var dialogs: [String] { (page as? ChromiumPage)?.dialogs ?? [] }
+
+  /// The browser's tabs in the order the session met them, and which one it drives.
+  public func tabs() throws -> (all: [Chromium.Tab], current: String) {
+    let listed = try browser("tabs are").tabs()
+    guard var state = WebSession.readState(), case .chromium(var running) = state.browser else {
+      throw SimdeckError("no web session")
+    }
+    let all = Chromium.ordered(listed, known: running.tabs ?? [running.target])
+    if running.tabs != all.map(\.id) {
+      running.tabs = all.map(\.id)
+      state.browser = .chromium(running: running)
+      try WebSession.writeState(state)
+    }
+    return (all, running.target)
+  }
+
+  /// The session moved to another tab — by its number in `tabs`, or a part of its address
+  /// or title — and that tab brought to the front.
+  public func switchTab(_ pick: String) throws -> Chromium.Tab {
+    let (all, _) = try tabs()
+    let tab: Chromium.Tab
+    if let number = Int(pick) {
+      guard all.indices.contains(number - 1) else { throw SimdeckError("no tab \(number) — simdeck web tabs") }
+      tab = all[number - 1]
+    } else {
+      let found = all.filter { $0.url.localizedCaseInsensitiveContains(pick) || $0.title.localizedCaseInsensitiveContains(pick) }
+      guard let only = found.first, found.count == 1 else {
+        throw SimdeckError("\(found.isEmpty ? "no tab" : "\(found.count) tabs") like \(pick.debugDescription) — simdeck web tabs")
+      }
+      tab = only
+    }
+    try move(to: tab.id)
+    return tab
+  }
+
+  /// The session's tab closed, and the session back on the tab that opened it — else the
+  /// oldest left.
+  public func closeTab() throws -> Chromium.Tab {
+    let (all, current) = try tabs()
+    let rest = all.filter { $0.id != current }
+    let opener = all.first { $0.id == current }?.opener
+    guard let next = rest.first(where: { $0.id == opener }) ?? rest.first else {
+      throw SimdeckError("the session's tab is the browser's only one — simdeck web stop ends it")
+    }
+    try move(to: next.id)
+    try browser("tabs are").close(current)
+    return next
+  }
+
+  private func move(to tab: String) throws {
+    guard var state = WebSession.readState(), case .chromium(var running) = state.browser else {
+      throw SimdeckError("no web session")
+    }
+    try browser("tabs are").activate(tab)
+    running.target = tab
+    state.browser = .chromium(running: running)
+    try WebSession.writeState(state)
+  }
+
   /// Only the tab on screen runs: a background one is `hidden`, its animation frames paused.
   func inFront() -> Bool { (try? evaluate("document.visibilityState")) as? String == "visible" }
 
@@ -402,7 +540,7 @@ public final class WebSession {
   /// A URL, or a path on the session's current origin.
   public func open(_ target: String) throws -> String {
     let url = target.hasPrefix("/") ? URL(string: target, relativeTo: URL(string: try url()))?.absoluteString ?? target : target
-    try navigate("location.assign(\(WebSession.jsonString(url)))", url: url)
+    try go(url)
     return url
   }
 
@@ -413,8 +551,14 @@ public final class WebSession {
     }
   }
 
+  private var behind: String {
+    page is ChromiumPage
+      ? " — the session's tab is behind another (paused): simdeck web tabs"
+      : " — the tab is in the background (paused): start again"
+  }
+
   private func missing(_ target: String) -> SimdeckError {
-    SimdeckError("no visible element \(target.debugDescription)\(inFront() ? "" : " — the tab is in the background (paused): start again")")
+    SimdeckError("no visible element \(target.debugDescription)\(inFront() ? "" : behind)")
   }
 
   /// Scrolled into view and clicked — what a tap fires, through the DOM.
@@ -553,7 +697,7 @@ public final class WebSession {
     let deadline = Date().addingTimeInterval(seconds)
     while ((try? count(target)) ?? 0) == 0 {
       if Date() > deadline {
-        throw SimdeckError("no visible \(target.debugDescription) after \(Int(seconds)) s\(inFront() ? "" : " — the tab is in the background (paused)")")
+        throw SimdeckError("no visible \(target.debugDescription) after \(Int(seconds)) s\(inFront() ? "" : behind)")
       }
       Thread.sleep(forTimeInterval: 0.25)
     }

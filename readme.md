@@ -55,7 +55,8 @@ An app's own web view is driven the same way: `simdeck web start --app <bundle-i
 So is a desktop browser on the Mac — Chrome, Chromium, Brave or Edge, one of
 the session's own with no window — for a web app's wide layout:
 `simdeck web start <url> --browser chrome --window 1920x1080`, with a real mouse
-(`web hover`, `web click`). [docs/web.md](docs/web.md).
+(`web hover`, `web click`), its tabs and dialogs, light or `--dark`, and a
+profile that keeps a sign-in (`--profile <name>`). [docs/web.md](docs/web.md).
 
 Commands run in a background process that keeps the simulators' connections
 warm (a tree read in ~20 ms); it starts on first use and ends when idle.

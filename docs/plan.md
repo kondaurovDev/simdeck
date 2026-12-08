@@ -55,9 +55,11 @@ Shortcuts' search, iOS's «Open in …?» prompt read and cancelled.
   reproduced since: with the daemon up or down, the display off, a debug build. A read now
   gives up after 5 s, tries the screen's properties for a second, and names the step that
   gave nothing.
-- **A desktop browser's dialogs and new tabs.** A JavaScript `alert` holds the
-  page with nothing to answer it, and a tab the page opens is not followed
-  ([web.md](web.md), «A desktop browser»).
+- **A dialog that opens between two commands in a desktop browser** holds the
+  page, and nothing can answer it but loading the page anew: the browser hands a
+  dialog only to a connection that is there when it opens ([web.md](web.md),
+  «A desktop browser»). A process that stays connected for the session could
+  answer those too.
 
 ## Next
 
@@ -80,6 +82,12 @@ In order of use:
 
 ## Done
 
+- 2026-12-08: in a desktop browser — `--dark`, `--profile <name>` (a profile
+  kept between sessions), `web tabs` / `web tab`, a dialog answered by the
+  command that raises it (`--dialog`), a local file or a refused address by
+  `Page.navigate`; and input only through the background process, `web tap
+  --touch` and `open` included ([architecture.md](architecture.md), «Input: why
+  dtuhidd»).
 - 2026-12-08: `web start <url> --browser chrome` — a desktop Chromium browser of
   the session's own, driven by the same commands over the Chrome DevTools
   Protocol, with `web hover` and `web click` for a real mouse

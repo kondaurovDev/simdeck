@@ -22,11 +22,14 @@ import Testing
   }
 
   @Test func headlessUnlessShown() {
-    let hidden = Chromium.arguments(profile: "/p", window: .standard, shown: false)
+    let hidden = Chromium.arguments(profile: "/p", window: .standard, shown: false, dark: false)
     #expect(hidden.contains("--headless=new"))
     #expect(hidden.contains("--user-data-dir=/p"))
     #expect(hidden.contains("--window-size=1440,900"))
-    #expect(!Chromium.arguments(profile: "/p", window: .standard, shown: true).contains("--headless=new"))
+    #expect(hidden.contains("--blink-settings=preferredColorScheme=1"))
+    let shown = Chromium.arguments(profile: "/p", window: .standard, shown: true, dark: true)
+    #expect(!shown.contains("--headless=new"))
+    #expect(shown.contains("--blink-settings=preferredColorScheme=0"))
   }
 
   @Test func theBrowserOnDisk() throws {
@@ -58,6 +61,36 @@ import Testing
     #expect(written?["download"]?["default_directory"] as? String == profile.appendingPathComponent("Downloads").path)
   }
 
+  @Test func tabsKeepTheirNumbers() {
+    func tab(_ id: String) -> Chromium.Tab { Chromium.Tab(id: id, url: "", title: "", opener: nil) }
+    // The browser lists the newest first one time and last another.
+    #expect(Chromium.ordered([tab("c"), tab("a"), tab("b")], known: ["a", "b"]).map(\.id) == ["a", "b", "c"])
+    #expect(Chromium.ordered([tab("c"), tab("a")], known: ["a", "b"]).map(\.id) == ["a", "c"])
+  }
+
+  @Test func howADialogIsAnswered() {
+    #expect(ChromiumPage.Answer().accept)
+    #expect(ChromiumPage.Answer("accept") == ChromiumPage.Answer())
+    #expect(!ChromiumPage.Answer("dismiss").accept)
+    #expect(ChromiumPage.Answer("Аня") == { var a = ChromiumPage.Answer(); a.text = "Аня"; return a }())
+  }
+
+  @Test func keptProfileNames() throws {
+    #expect(try Chromium.keptProfile("work-2").lastPathComponent == "work-2")
+    for bad in ["", "../x", "a/b", ".hidden", "a b"] {
+      #expect(throws: SimdeckError.self) { try Chromium.keptProfile(bad) }
+    }
+  }
+
+  // A session file of 0.4.0 has no colours, profile or tabs in it and is still a session.
+  @Test func aSessionOf040() throws {
+    let old = Data(
+      #"{"pid":7,"port":9222,"target":"T","profile":"/p","executable":"/c","shown":false,"window":{"width":800,"height":600,"scale":1}}"#
+        .utf8)
+    let running = try JSONDecoder().decode(Chromium.Running.self, from: old)
+    #expect(running.dark == nil && running.kept == nil && running.tabs == nil)
+  }
+
   @Test func whatAnEvaluationAnswered() throws {
     #expect(try ChromiumPage.value(of: ["result": ["type": "number", "value": 3]]) as? Int == 3)
     #expect(try ChromiumPage.value(of: ["result": ["type": "undefined"]]) == nil)
@@ -74,7 +107,7 @@ import Testing
   @Test func bothKindsOfSession() throws {
     let running = Chromium.Running(
       pid: 7, port: 9222, target: "T", profile: "/p", executable: "/Applications/Chromium.app/Contents/MacOS/Chromium",
-      window: .standard, shown: false)
+      window: .standard, shown: false, dark: true, kept: "work")
     let browser = WebSession.State(browser: .chromium(running: running), holder: 8)
     let simulator = WebSession.State(browser: .simulator(udid: "U", page: 3, app: nil), holder: nil)
     for state in [browser, simulator] {
