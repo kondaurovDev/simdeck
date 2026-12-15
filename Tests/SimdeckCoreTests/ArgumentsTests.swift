@@ -3,6 +3,12 @@ import Testing
 @testable import SimdeckCore
 
 @Suite struct ArgumentsTests {
+  @Test func wordsAfterTwoDashesStandAsTheyAre() throws {
+    let arguments = try Arguments(["type", "--device", "iPhone", "--", "--json", "--device"])
+    #expect(arguments.positional == ["type", "--json", "--device"])
+    #expect(arguments.options == ["--device": "iPhone"] && arguments.flags.isEmpty)
+  }
+
   @Test func theCommandIsFoundPastOptionsAndFlags() throws {
     #expect(try Arguments(["--device", "iPhone 18 Pro Max", "tap", "220", "20"]).command == "tap")
     #expect(try Arguments(["--json", "tree"]).command == "tree")

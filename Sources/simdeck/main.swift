@@ -11,7 +11,7 @@ let usage = """
     simdeck at <x> <y>                   the element under a point
     simdeck tap <x> <y> | <target>       a target is #identifier, a label, or what a field holds
     simdeck swipe <x1> <y1> <x2> <y2>    a finger from one point to another
-    simdeck scroll <up|down>             half a screen; up reads on
+    simdeck scroll <on|back>             half a screen further, or back (up and down: the finger's way)
     simdeck back                         a #back or #close button, else the edge swipe
     simdeck button <home|lock|siri|volume-up|volume-down>   a hardware button (--hold for a long press)
     simdeck keyboard [show|hide|toggle]  the on-screen keyboard (key presses hide it); bare: is it up
@@ -23,7 +23,8 @@ let usage = """
     simdeck orientation                  how the screen stands now
     simdeck appearance <light|dark>      the system appearance
     simdeck safari-extension <bundle-id> a Safari Web Extension on, allowed on all websites
-    simdeck shot <file.png>              the screen; --crop <target|x,y,w,h>, --max <px>
+    simdeck shot [file.png]              the screen; --crop <target|x,y,w,h>, --max <px>; without a file, the
+                                         temporary folder (--name <word> starts its name)
     simdeck apps                         the user apps installed (--all for every app)
     simdeck install <path.app>           install a build
     simdeck launch <bundle-id>           launch, and wait until it is on screen
@@ -213,7 +214,7 @@ func run(_ arguments: Arguments) throws {
       Thread.sleep(forTimeInterval: 0.25)
     }
   case "shot":
-    guard rest.count == 1, let path = rest.first else { throw SimdeckError("shot <file.png>") }
+    guard rest.count <= 1 else { throw SimdeckError("shot [file.png]") }
     var crop: CGRect?
     if let target = arguments.options["--crop"] {
       let numbers = target.split(separator: ",").compactMap { Double($0) }
@@ -229,18 +230,20 @@ func run(_ arguments: Arguments) throws {
       }
     }
     let shot = try Screenshot.take(
-      simulator, to: path, crop: crop, maxPixels: arguments.options["--max"].flatMap(Int.init))
+      simulator, to: rest.first, name: arguments.options["--name"], crop: crop, maxPixels: arguments.options["--max"].flatMap(Int.init))
     if json { return try printJSON(shot) }
     emit("\(shot.path) — \(shot.width)×\(shot.height) px, \(String(format: "%.3f", shot.pointsPerPixel)) pt per px")
   case "scroll":
-    guard rest.count == 1, let direction = rest.first, ["up", "down"].contains(direction) else {
-      throw SimdeckError("scroll up|down")
+    // `up` and `down` are the finger's way; `on` and `back` the reader's.
+    guard rest.count == 1, let word = rest.first, ["on", "back", "up", "down"].contains(word) else {
+      throw SimdeckError("scroll on|back")
     }
+    let direction = ["on": "up", "back": "down"][word] ?? word
     let screen = try simulator.uprightScreen()
     let x = screen.width / 2
     let (from, to) = direction == "up" ? (screen.height * 0.7, screen.height * 0.2) : (screen.height * 0.2, screen.height * 0.7)
     try Input.for(simulator).swipe(from: CGPoint(x: x, y: from), to: CGPoint(x: x, y: to))
-    emit("scrolled \(direction)")
+    emit("scrolled \(word)")
   case "back":
     // A modal's #close or a screen's #back where the app gives one; iOS's own edge swipe
     // pops a pushed screen whose native back button carries no id.

@@ -9,12 +9,17 @@ public struct Arguments {
 
   static let valued: Set<String> = [
     "--device", "--nth", "--hold", "--duration", "--timeout", "--max", "--crop", "--edge", "--as", "--into", "--app",
-    "--title", "--body", "--last", "--time", "--speed", "--browser", "--window", "--profile", "--dialog", "--holding",
+    "--title", "--body", "--last", "--time", "--speed", "--browser", "--window", "--profile", "--dialog", "--holding", "--while", "--name",
   ]
 
   public init(_ raw: [String]) throws {
     var rest = raw[...]
     while let argument = rest.popFirst() {
+      // What follows a lone `--` is words as they stand: a text to type may begin with dashes.
+      if argument == "--" {
+        positional += rest
+        return
+      }
       if Arguments.valued.contains(argument) {
         guard let value = rest.popFirst() else { throw SimdeckError("\(argument) needs a value") }
         options[argument] = value

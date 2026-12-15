@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import ImageIO
 
 /// A page driven through its DOM across many CLI calls — a Safari tab in a simulator, an
 /// app's web view there, or a tab of a desktop Chromium browser: where it is lives in a state
@@ -23,6 +24,13 @@ public final class WebSession {
     /// The process that keeps the session: a simulator's inspector connection, a browser's
     /// idle watch.
     var holder: Int32?
+    /// The process the session was started for (`--while`): the session ends with it.
+    var tenant: Int32?
+
+    func abandoned(since modified: Date) -> Bool {
+      if let tenant, !WebSession.alive(tenant) { return true }
+      return Date().timeIntervalSince(modified) >= WebSession.idle
+    }
 
     var udid: String? {
       if case .simulator(let udid, _, _) = browser { return udid }
@@ -67,13 +75,24 @@ public final class WebSession {
     for name in names where name.hasPrefix(prefix) && name != stateFile.lastPathComponent {
       let file = directory.appendingPathComponent(name)
       let modified = (try? manager.attributesOfItem(atPath: file.path)[.modificationDate] as? Date) ?? .distantPast
-      guard let state = readState(file), Date().timeIntervalSince(modified) < idle else {
+      // A browser's file is its watch's to remove, with the browser.
+      guard let state = readState(file), let udid = state.udid else { continue }
+      if state.abandoned(since: modified) {
         try? manager.removeItem(at: file)
         continue
       }
-      if let udid = state.udid { held[udid] = String(name.dropFirst(prefix.count).dropLast(".json".count)) }
+      held[udid] = String(name.dropFirst(prefix.count).dropLast(".json".count))
     }
     return held
+  }
+
+  /// One start picks its simulator at a time: two at once would find the same one free.
+  static func oneAtATime<Result>(_ body: () throws -> Result) throws -> Result {
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let lock = Darwin.open(directory.appendingPathComponent("start.lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+    guard lock >= 0, flock(lock, LOCK_EX) == 0 else { throw SimdeckError("cannot lock \(directory.path)") }
+    defer { close(lock) }
+    return try body()
   }
 
   /// A booted simulator nobody else drives — the one this owner already holds first.
@@ -127,7 +146,7 @@ public final class WebSession {
       let modified =
         (try? FileManager.default.attributesOfItem(atPath: stateFile)[.modificationDate] as? Date)
         ?? .distantPast
-      return state.holder == pid && Date().timeIntervalSince(modified) < idle
+      return state.holder == pid && !state.abandoned(since: modified)
     }
     do {
       let socket = try UnixSocket(path: WebInspector.socketPath(udid))
@@ -153,7 +172,7 @@ public final class WebSession {
       let modified =
         (try? FileManager.default.attributesOfItem(atPath: stateFile)[.modificationDate] as? Date)
         ?? .distantPast
-      if Chromium.alive(running.pid), Date().timeIntervalSince(modified) < idle { continue }
+      if Chromium.alive(running.pid), !state.abandoned(since: modified) { continue }
       Chromium.end(running)
       try? FileManager.default.removeItem(at: file)
       exit(0)
@@ -176,33 +195,36 @@ public final class WebSession {
   /// one per check would pile up. `fresh` clears cookies and the origin's storage.
   ///
   /// With `app`, the web view that app shows: one it has or shows within a few seconds.
-  public static func start(url: String?, device pick: String?, fresh: Bool, app bundle: String? = nil) throws -> (
-    reused: Bool, udid: String
-  ) {
-    let udid = try freeDevice(pick).udid
-    let app = try bundle.map { try WebInspector.App.launch($0, on: udid) }
-    stop()
-    let holder = try spawnHolder(udid)
-    var kept = false
-    defer { if !kept { release(holder) } }
-    let inspector = try WebInspector.connect(udid, app: app)
-    let tabs = try inspector.pages()
-    if app == nil { _ = try? Shell.run("/usr/bin/xcrun", ["simctl", "launch", udid, WebInspector.safariBundle]) }
-    var page = try app == nil ? tabInFront(inspector, tabs) : webViewInFront(inspector)
-    let reused = page != nil
-    if page == nil {
-      if let app {
-        throw SimdeckError("\(app.bundle) shows no inspectable web view (isInspectable = true, on screen)")
+  public static func start(url: String?, device pick: String?, fresh: Bool, app bundle: String? = nil, tenant: Int32? = nil)
+    throws -> (reused: Bool, udid: String)
+  {
+    let (udid, app, inspector, reused) = try oneAtATime { () -> (String, WebInspector.App?, WebInspector, Bool) in
+      let udid = try freeDevice(pick).udid
+      let app = try bundle.map { try WebInspector.App.launch($0, on: udid) }
+      stop()
+      let holder = try spawnHolder(udid)
+      var kept = false
+      defer { if !kept { release(holder) } }
+      let inspector = try WebInspector.connect(udid, app: app)
+      let tabs = try inspector.pages()
+      if app == nil { _ = try? Shell.run("/usr/bin/xcrun", ["simctl", "launch", udid, WebInspector.safariBundle]) }
+      var page = try app == nil ? tabInFront(inspector, tabs) : webViewInFront(inspector)
+      let reused = page != nil
+      if page == nil {
+        if let app {
+          throw SimdeckError("\(app.bundle) shows no inspectable web view (isInspectable = true, on screen)")
+        }
+        guard let url else { throw SimdeckError("no Safari tab is on screen — start with a URL") }
+        let before = Set(tabs.map(\.id))
+        try Shell.run("/usr/bin/xcrun", ["simctl", "openurl", udid, url])
+        let opened = try openedTab(inspector, before: before, url: url)
+        try inspector.attach(opened)
+        page = opened
       }
-      guard let url else { throw SimdeckError("no Safari tab is on screen — start with a URL") }
-      let before = Set(tabs.map(\.id))
-      try Shell.run("/usr/bin/xcrun", ["simctl", "openurl", udid, url])
-      let opened = try openedTab(inspector, before: before, url: url)
-      try inspector.attach(opened)
-      page = opened
+      try writeState(State(browser: .simulator(udid: udid, page: page!, app: app), holder: holder, tenant: tenant))
+      kept = true
+      return (udid, app, inspector, reused)
     }
-    try writeState(State(browser: .simulator(udid: udid, page: page!, app: app), holder: holder))
-    kept = true
     let session = WebSession(page: inspector, udid: udid)
     if reused, let url {
       try session.go(url)
@@ -262,7 +284,7 @@ public final class WebSession {
   /// `url`. The one the owner already runs is kept when it is the same browser, window,
   /// colours and profile, its cookies with it; a new one starts with an empty profile, or
   /// with the kept one named.
-  public static func start(url: String?, browser pick: String, options: BrowserOptions, fresh: Bool)
+  public static func start(url: String?, browser pick: String, options: BrowserOptions, fresh: Bool, tenant: Int32? = nil)
     throws -> (reused: Bool, browser: String, window: Chromium.Window)
   {
     let executable = try Chromium.executable(pick)
@@ -289,7 +311,7 @@ public final class WebSession {
     }
     do {
       if watcher == nil { watcher = try spawnSelf(["web", "watch", stateFile.path, String(Int(idle))]) }
-      try writeState(State(browser: .chromium(running: running), holder: watcher))
+      try writeState(State(browser: .chromium(running: running), holder: watcher, tenant: tenant))
       let page = try ChromiumPage(running)
       if !reused { try page.fit(running.window) }
       let session = WebSession(page: page, udid: nil)
@@ -757,14 +779,15 @@ public final class WebSession {
   }
 
   /// The page's viewport as its browser renders it.
-  public func shot(to path: String, maxPixels: Int?) throws -> String {
+  /// The viewport as its browser renders it; a point is a CSS pixel.
+  public func shot(to path: String?, name: String?, maxPixels: Int?) throws -> Shot {
     let png = try page.snapshot()
-    let file = URL(fileURLWithPath: path).standardizedFileURL
-    try png.write(to: file)
-    if let maxPixels {
-      try Shell.run("/usr/bin/sips", ["-Z", String(maxPixels), file.path, "--out", file.path])
-    }
-    return file.path
+    guard let source = CGImageSourceCreateWithData(png as CFData, nil),
+      let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+    else { throw SimdeckError("the page's picture could not be read") }
+    let viewport = (try page.evaluate("innerWidth") as? NSNumber)?.doubleValue ?? Double(image.width)
+    return try Screenshot.save(
+      image, to: path, name: name, maxPixels: maxPixels, pixelsPerPoint: Double(image.width) / max(viewport, 1))
   }
 
   static func jsonString(_ text: String) -> String {

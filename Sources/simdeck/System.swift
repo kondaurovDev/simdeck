@@ -19,7 +19,13 @@ func runSystem(_ command: String, _ rest: [String], _ arguments: Arguments, on s
     emit("\(rest[0]) \(rest[1]) \(rest[2])")
   case "alert":
     guard rest.count <= 1 else { throw SimdeckError("alert [accept|dismiss]") }
-    guard let alert = SystemAlert(try Accessibility.frontmost(simulator)) else {
+    let found = SystemAlert(try Accessibility.frontmost(simulator))
+    if rest.isEmpty, arguments.flags.contains("--json") {
+      struct Prompt: Encodable { let texts: [String]; let buttons: [Element] }
+      try printJSON(found.map { Prompt(texts: $0.texts, buttons: $0.buttons) })
+      return true
+    }
+    guard let alert = found else {
       throw SimdeckError("no system alert on screen")
     }
     switch rest.first {

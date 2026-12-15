@@ -82,6 +82,13 @@ In order of use:
 
 ## Done
 
+- 2026-12-15: the simulator's commands as typed functions (`simulator()`), each `page()` a
+  session of its own that ends with its process (`web start --while <pid>`), `scroll
+  on|back`, `alert --json`, `shot` and `web shot` without a file (the temporary folder,
+  `--name`) answering one shape with a glance of the picture, words after `--` ([web.md](web.md), «From TypeScript») —
+  checked in Chrome with several pages at once and a killed scenario, and in an iPhone's
+  Settings. Known gap: the simulator's own commands have no owner, so two agents can tap
+  in one phone.
 - 2026-12-15: in a desktop browser — real keys and typing (`web key`, `web type`),
   `web click --holding` and `--double`, `web drag`; the TypeScript API in the npm
   package ([web.md](web.md), «From TypeScript»).

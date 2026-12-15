@@ -7,9 +7,6 @@ import { pathToFileURL } from "node:url"
 
 import { page, SimdeckError } from "../src/index.mts"
 
-// A session of its own: a run inside another simdeck session must not take its browser.
-process.env["SIMDECK_OWNER"] = `npm-test-${process.pid}`
-
 type Seen = { type: string; key: string | null; shift: boolean; trusted: boolean; on: string | null }
 
 const web = page()
@@ -84,4 +81,11 @@ test("reads, and a refusal in simdeck's own words", async () => {
   assert.equal(await web.text("#from"), "from")
   assert.equal(await web.count("#to"), 1)
   await assert.rejects(web.wait("#nothing", 1), SimdeckError)
+})
+
+test("a shot is the viewport, its points the page's CSS pixels", async () => {
+  const shot = await web.shot({ name: "simdeck-web-test", max: 450 })
+  assert.equal(shot.width, 450)
+  assert.equal(shot.pointsPerPixel, 2)
+  assert.ok(shot.path.includes(`${path.sep}simdeck${path.sep}simdeck-web-test-`))
 })

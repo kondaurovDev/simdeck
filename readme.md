@@ -9,7 +9,7 @@ simdeck tree                       # what is on screen: role, #identifier, label
 simdeck tap "Sign in"              # by label, #identifier, or what a field holds
 simdeck type "Привет, café 😀"     # any language, into the focused field
 simdeck wait "Welcome"
-simdeck shot screen.png --max 1600
+simdeck shot --max 1600            # into the temp folder; prints where, and the scale
 ```
 
 ## Install
@@ -29,7 +29,7 @@ is added to your app or to the simulator.
 simdeck install MyApp.app && simdeck launch com.example.myapp
 simdeck open "myapp://settings"    # iOS's «Open in …?» is answered
 simdeck tree --json                # for a script
-simdeck scroll down                # or swipe 220 800 220 300
+simdeck scroll on                  # or back; swipe 220 800 220 300
 simdeck back
 simdeck rotate right               # taps and the tree follow
 simdeck shot header.png --crop "#header"
@@ -81,7 +81,13 @@ The npm package carries the binary and a typed API over it. A scenario is a plai
 script, or a test in the runner you already have:
 
 ```ts
-import { page } from "simdeck-cli"
+import { page, simulator } from "simdeck-cli"
+
+const phone = simulator("iPhone")
+await phone.open("myapp://settings")
+await phone.wait("Account")
+await phone.tap("Sign out", { hold: 0.8 })
+const shot = await phone.shot({ name: "settings", max: 1600 })   // { path, width, height, pointsPerPixel, glance }
 
 const web = page()
 await web.start("http://localhost:3000/", { browser: "chrome", window: "1440x900" })
@@ -93,7 +99,10 @@ await web.stop()
 ```
 
 Without `browser` the page is Safari in the simulator, with `touch` in place of
-`click`. `simdeck(["tap", "Sign in"])` runs any other command.
+`click`. Each `page()` is a session of its own, with its own browser or simulator and its
+own cookies, and ends with the process: scenarios run side by side, and one scenario
+drives two pages. `page({ session: "shop" })` goes on with the session
+`simdeck web --as shop` left open. `simdeck(["tap", "Sign in"])` runs any other command.
 
 ## With a coding agent
 

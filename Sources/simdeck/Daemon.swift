@@ -54,9 +54,12 @@ enum Daemon {
     let code: Int32
   }
 
-  /// The running binary's modification time: a rebuilt simdeck replaces a daemon started
-  /// from the old one.
+  /// What a daemon must share with its caller: a release's version — Homebrew's copy and an
+  /// npm package's are one simdeck, and by their files' times each ended the other's daemon
+  /// on every call — and a checkout's build by its modification time.
   static var binaryStamp: Double {
+    let parts = simdeckVersion.split(separator: ".").compactMap { Double($0) }
+    if parts.count == 3 { return parts[0] * 1_000_000 + parts[1] * 1_000 + parts[2] }
     // Through a symlink (~/.local/bin/simdeck) the build it points at is the one that counts.
     guard let path = Bundle.main.executablePath.map({ URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }),
       let date = try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date

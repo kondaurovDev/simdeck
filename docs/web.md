@@ -149,14 +149,20 @@ protocol.
 
 ## From TypeScript
 
-`simdeck-cli` on npm exports the commands as functions (`npm/simdeck/src`): `page(name?)`
-is a session — `name` a second one, `--as` — and `simdeck(args)` any command. It lives
+`simdeck-cli` on npm exports the commands as functions (`npm/simdeck/src`): `page()` is a
+web session, `simulator(device?)` a simulator, `simdeck(args)` any command. It lives
 beside the binary, not in the projects that use it, so both are one version: garage's copy
 of it (until 2026-12-15) had to follow each new command by hand and read what started out
 of a sentence. A value a script needs comes as `--json`, never out of the words a person
 reads; a command added here gets its function in the same commit, and a refusal is a
 `SimdeckError` with simdeck's own reason.
 
+- Each `page()` is an owner of its own (`--as page-<id>`), started with
+  `--while <its process>`. Until 0.6.0 two scenarios run by one agent were one owner: both
+  started the same Chrome and each aborted the other's load (2026-12-15). A session meant
+  to outlive its process is named: `page({ session })`.
+- Words go after a lone `--`, so a text that begins with dashes is typed, not read as an
+  option.
 - `click`, `drag`, `key`, `type` are a hand's, `tap` is the element's `click()`: a check of
   what a person can do uses the first.
 - It runs the binary shipped beside it; `SIMDECK_BIN` names another (a checkout's build).
@@ -256,7 +262,9 @@ caches and service workers — and reloads; other sites keep theirs. The leaving
 document's `localStorage` writes are muted first: a composer saves its draft
 back on `pagehide`. `cookie` sets one with `Page.setCookie` (httpOnly when
 asked) for the page's host and reloads. `shot` is WebKit's own render of the
-viewport (`Page.snapshotRect`) — the layout viewport, so with the keyboard up
+viewport (`Page.snapshotRect`), saved and scaled as a simulator's shot is (`Screenshot.save`):
+without a file it goes to the temporary folder, and `--json` gives its size, how many CSS
+pixels one of its pixels is, and its glance — the layout viewport, so with the keyboard up
 its lower part is the area under the keyboard; `simdeck` has no whole-screen
 shot yet.
 
@@ -270,13 +278,24 @@ the folder). `start` takes the simulator this owner already holds, else a booted
 one nobody holds (`--device` narrows it by name or UDID); with every booted one
 taken it names a spare to boot. `stop` ends only the caller's session. A session
 not used for 15 minutes (its file's time is its last command) gives its
-simulator up. Two checks at once are two simulators: one Safari's tabs share its
+simulator up; one started with `--while <pid>` ends within seconds of that process,
+killed or not. Starts in the simulator take turns (`start.lock`): two at once would find
+the same one free. Two checks at once are two simulators: one Safari's tabs share its
 cookies and storage.
 
 A desktop browser holds no simulator: each owner has a browser of its own, so
 any number run at once, beside a simulator session of another owner. One owner
 has one session — starting a browser ends its Safari session, and the other way
 round.
+
+**A browser a session, not a context** (2026-12-15). Playwright runs one browser and gives
+each test an isolated context in it (`Target.createBrowserContext`): lighter, a quicker
+start. Here each session starts a Chromium of its own on a profile of its own, and its
+watch ends it with the session. A shared browser would need a process that outlives every
+session and knows when the last has gone; sessions asking for another window size,
+colours or a kept profile would need browsers of their own anyway; and a kept profile is
+a folder, which a context is not. Four scenarios at once start in about two seconds each,
+so the cost is memory. Worth revisiting when tens run side by side.
 
 Two devices in one scenario — two players, a sender and a receiver — are two
 owners: `--as <name>` makes the call's owner `<owner>-<name>`, so

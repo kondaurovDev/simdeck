@@ -5,7 +5,8 @@ let webUsage = """
   simdeck web — a page driven through its DOM: Safari (or an app's web view) in the simulator, or a desktop browser
 
     simdeck web start [url] [--fresh]    take the tab on screen (send it to url); --fresh clears cookies and storage;
-                                       --json: what started, for a script
+                                         --json: what started, for a script;
+                                         --while <pid>: the session ends with that process
     simdeck web start --app <bundle-id>  the web view that app shows (isInspectable = true); the rest is the same
     simdeck web start <url> --browser chrome   a desktop browser of the session's own, no window: chrome, chromium,
                                          brave, edge or a path; --window 1440x900[@2] its viewport, --show a window,
@@ -24,7 +25,8 @@ let webUsage = """
     simdeck web eval <js>                an expression's value; a promise is awaited
     simdeck web url                      the page's address
     simdeck web cookie <name> <value>    set for the page's host, then reload (--http-only, --secure)
-    simdeck web shot <file.png>          the page as its browser renders it (--max <px> to scale down)
+    simdeck web shot [file.png]          the page as its browser renders it (--max <px> to scale down; without
+                                         a file, the temporary folder: --name <word> starts its name)
     simdeck web tabs                     a desktop browser's tabs; web tab <n|text> moves the session to one,
                                          web tab close closes its tab and goes back to the one that opened it
     simdeck web profiles                 the kept profiles; web profiles rm <name> removes one
@@ -90,6 +92,10 @@ func runWeb(_ arguments: Arguments) throws {
   case "start":
     guard rest.count <= 1 else { throw SimdeckError("web start [url] [--fresh]") }
     let url = rest.first
+    let tenant = try arguments.options["--while"].map { raw in
+      guard let pid = Int32(raw), pid > 0 else { throw SimdeckError("--while takes a process id") }
+      return pid
+    }
     // A scenario written for the simulator runs in a desktop browser by its environment; a
     // call that names a device or an app stays the simulator's.
     let environment = ProcessInfo.processInfo.environment
@@ -101,7 +107,7 @@ func runWeb(_ arguments: Arguments) throws {
         window: try asked.map { try Chromium.Window($0) }, shown: arguments.flags.contains("--show"),
         dark: arguments.flags.contains("--dark"), profile: arguments.options["--profile"])
       let started = try WebSession.start(
-        url: url, browser: browser, options: options, fresh: arguments.flags.contains("--fresh"))
+        url: url, browser: browser, options: options, fresh: arguments.flags.contains("--fresh"), tenant: tenant)
       let window = started.window
       if json {
         return try printJSON(
@@ -123,7 +129,7 @@ func runWeb(_ arguments: Arguments) throws {
     }
     let started = try WebSession.start(
       url: url, device: arguments.options["--device"], fresh: arguments.flags.contains("--fresh"),
-      app: arguments.options["--app"])
+      app: arguments.options["--app"], tenant: tenant)
     if json {
       return try printJSON(Started(browser: nil, udid: started.udid, reused: started.reused, width: nil, height: nil))
     }
@@ -260,7 +266,10 @@ func runWeb(_ arguments: Arguments) throws {
     emit("cookie \(rest[0]) set")
   case "shot":
     let max = arguments.options["--max"].flatMap(Int.init)
-    emit(try page().shot(to: try target(1, "shot <file.png>"), maxPixels: max))
+    guard rest.count <= 1 else { throw SimdeckError("web shot [file.png]") }
+    let shot = try page().shot(to: rest.first, name: arguments.options["--name"], maxPixels: max)
+    if json { return try printJSON(shot) }
+    emit(shot.path)
   default:
     throw SimdeckError("no web command \(command) — simdeck web help")
   }

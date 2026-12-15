@@ -1,4 +1,7 @@
-import { simdeck } from "./run.mts"
+import { randomUUID } from "node:crypto"
+
+import { commander, outliving } from "./command.mts"
+import { shooter, type Shot } from "./shot.mts"
 
 export type StartOptions = {
   /** A simulator by its UDID, its name or a part of it. */
@@ -27,119 +30,91 @@ export type Started = {
 
 export type Nth = { nth?: number }
 
+/** A line of `tree()`: `target` with `nth` is what the other calls take. */
+export type PageNode = {
+  role: string
+  target?: string
+  nth: number
+  text: string
+  value?: string
+  states: string[]
+  depth: number
+}
+
 /**
  * A page — Safari in the simulator, or a desktop browser — driven by `simdeck web`, one
  * call a step. A target is `#<data-testid>`, `text=<words>` or a CSS selector, visible
- * elements only. `name` is a second session in one scenario (`--as`).
+ * elements only.
+ *
+ * Each `page()` is a session of its own — its browser or its simulator, its cookies — so
+ * scenarios run at once and one scenario drives two; it ends with the process. `session`
+ * takes one that outlives it instead: a name is the command line's `--as <name>`, `true`
+ * the session `simdeck web` drives without one.
  */
-export function page(name?: string) {
-  const web = (...args: Array<string | number>) =>
-    simdeck(["web", ...args.map(String), ...(name == null ? [] : ["--as", name])])
-  const json = async (...args: Array<string | number>): Promise<unknown> =>
-    JSON.parse(await web(...args, "--json"))
-  const nthOf = (options: Nth) => (options.nth == null ? [] : ["--nth", options.nth])
+export function page({ session }: { session?: string | true } = {}) {
+  const own = session === undefined
+  const { run, json } = commander(["web"], {
+    as: own ? `page-${randomUUID().slice(0, 8)}` : session === true ? undefined : session,
+  })
+  const act = async (...args: Parameters<typeof run>) => {
+    await run(...args)
+  }
 
   return {
-    start: async (url?: string, options: StartOptions = {}): Promise<Started> => {
-      const started = await json(
-        "start",
-        ...(url == null ? [] : [url]),
-        ...(options.fresh ? ["--fresh"] : []),
-        ...(options.device == null ? [] : ["--device", options.device]),
-        ...(options.browser == null ? [] : ["--browser", options.browser]),
-        ...(options.window == null ? [] : ["--window", options.window]),
-        ...(options.dark ? ["--dark"] : []),
-        ...(options.show ? ["--show"] : []),
-        ...(options.profile == null ? [] : ["--profile", options.profile]),
-      )
-      return started as Started
-    },
-    stop: async () => {
-      await web("stop")
-    },
+    start: (url?: string, options: StartOptions = {}) =>
+      json<Started>("start", url === undefined ? [] : [url], {
+        ...options,
+        while: own ? process.pid : undefined,
+      }),
+    stop: () => act("stop"),
     /** A URL, or a path on the page's origin; the address it arrived at. */
-    open: async (target: string) => (await web("open", target)).replace(/^opened /, ""),
-    url: () => web("url"),
+    open: async (target: string) => (await run("open", [target])).replace(/^opened /, ""),
+    url: () => run("url"),
     /** Set for the page's host, then the page is loaded anew. */
-    cookie: async (
+    cookie: (
       cookie: string,
       value: string,
       options: { httpOnly?: boolean; secure?: boolean } = {},
-    ) => {
-      await web(
-        "cookie",
-        cookie,
-        value,
-        ...(options.httpOnly ? ["--http-only"] : []),
-        ...(options.secure ? ["--secure"] : []),
-      )
-    },
+    ) => act("cookie", [cookie, value], options),
 
-    /** The element's `click()`: no mouse, no touch — what covers the element does not count. */
-    tap: async (target: string, options: Nth = {}) => {
-      await web("tap", target, ...nthOf(options))
-    },
-    /** A real touch on the element (the simulator). */
-    touch: async (target: string, options: Nth & { hold?: number } = {}) => {
-      await web(
-        "tap",
-        target,
-        "--touch",
-        ...nthOf(options),
-        ...(options.hold == null ? [] : ["--hold", options.hold]),
-      )
-    },
+    // A hand.
     /** A real click at the element's centre: what covers it takes the click (a desktop browser). */
-    click: async (
-      target: string,
-      options: Nth & { holding?: string; double?: boolean } = {},
-    ) => {
-      await web(
-        "click",
-        target,
-        ...nthOf(options),
-        ...(options.holding == null ? [] : ["--holding", options.holding]),
-        ...(options.double ? ["--double"] : []),
-      )
-    },
+    click: (target: string, options: Nth & { holding?: string; double?: boolean } = {}) =>
+      act("click", [target], options),
+    /** A real touch on the element (the simulator). */
+    touch: (target: string, options: Nth & { hold?: number } = {}) =>
+      act("tap", [target], { ...options, touch: true }),
     /** The mouse moved onto the element and left there (a desktop browser). */
-    hover: async (target: string, options: Nth = {}) => {
-      await web("hover", target, ...nthOf(options))
-    },
+    hover: (target: string, options: Nth = {}) => act("hover", [target], options),
     /** The mouse pressed on one element, carried to the other and let go (a desktop browser). */
-    drag: async (from: string, to: string, options: Nth = {}) => {
-      await web("drag", from, to, ...nthOf(options))
-    },
+    drag: (from: string, to: string, options: Nth = {}) => act("drag", [from, to], options),
     /** A key into whatever has the focus: `enter`, `shift+down`, `cmd+a`, a character. */
-    key: async (key: string) => {
-      await web("key", key)
-    },
+    key: (key: string) => act("key", [key]),
     /** Key presses into whatever has the focus (a desktop browser). */
-    type: async (text: string) => {
-      await web("type", text)
-    },
+    type: (text: string) => act("type", [text]),
     /** Typed after what the field holds; the value read back. */
-    typeInto: async (target: string, text: string) => String(await json("type", target, text)),
+    typeInto: (target: string, text: string) => json<string>("type", [target, text]),
+    /** The element's `click()`: no mouse, no touch — what covers the element does not count. */
+    tap: (target: string, options: Nth = {}) => act("tap", [target], options),
 
-    text: (target: string, options: Nth = {}) => web("text", target, ...nthOf(options)),
-    texts: async (target: string) => {
-      const values = await json("texts", target)
-      return Array.isArray(values) ? values.map(String) : []
-    },
-    count: async (target: string) => Number(await web("count", target)),
+    // What is on the page.
+    /** What a person could reach: role, target, text, value, state. */
+    tree: () => json<PageNode[]>("tree"),
+    text: (target: string, options: Nth = {}) => run("text", [target], options),
+    texts: (target: string) => json<string[]>("texts", [target]),
+    count: async (target: string) => Number(await run("count", [target])),
     /** Until one is visible; throws after `seconds`. */
-    wait: async (target: string, seconds = 10) => {
-      await web("wait", target, "--timeout", seconds)
-    },
+    wait: (target: string, seconds = 10) =>
+      act("wait", [target], { timeout: seconds }, outliving(seconds)),
     /** Until none is visible; throws after `seconds`. */
-    gone: async (target: string, seconds = 10) => {
-      await web("gone", target, "--timeout", seconds)
-    },
-    /** An expression's value in the page; a promise is awaited. */
-    evaluate: (js: string) => json("eval", js),
-    /** The page as its browser renders it. */
-    shot: (file: string, options: { max?: number } = {}) =>
-      web("shot", file, ...(options.max == null ? [] : ["--max", options.max])),
+    gone: (target: string, seconds = 10) =>
+      act("gone", [target], { timeout: seconds }, outliving(seconds)),
+    /** An expression's value in the page, a promise awaited. `Value` is the caller's word for it. */
+    evaluate: <Value = unknown,>(js: string) => json<Value>("eval", [js]),
+    /** The viewport as its browser renders it; a point is a CSS pixel. */
+    shot: shooter<{ max?: number }>((file, { name, max }) =>
+      json<Shot>("shot", file === undefined ? [] : [file], { name, max }),
+    ),
   }
 }
 

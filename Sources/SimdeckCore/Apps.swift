@@ -35,7 +35,13 @@ public enum Apps {
     try simctl(["launch", simulator.udid, bundleId])
     let name = try installed(on: simulator, all: true).first { $0.bundleId == bundleId }?.name
     let deadline = Date().addingTimeInterval(timeout)
+    var asked = Date()
     while true {
+      // Waking reaches only the apps already up: one slower than the first try is woken again.
+      if Date().timeIntervalSince(asked) > 2 {
+        AutomationSession.newCommand()
+        asked = Date()
+      }
       let root = try Accessibility.frontmost(simulator, timeout: 0)
       if root.frame.width > 0, name == nil || root.label == name { return root }
       if Date() > deadline {
