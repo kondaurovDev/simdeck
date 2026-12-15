@@ -2,15 +2,18 @@
   "name": "simdeck-cli",
   "version": "0.0.0-dev",
   "private": true,
-  "description": "Drive the iOS simulator and a desktop browser from the command line or from TypeScript — tap, type, read the screen, drive a page — for you, a script or a coding agent. One native binary.",
+  "description": "Tap, type and read an iOS simulator app, a page in its Safari or a page in desktop Chrome — from a shell or TypeScript, for a coding agent or a script.",
   "keywords": [
     "ios",
     "simulator",
     "automation",
     "accessibility",
     "safari",
+    "chrome",
+    "e2e",
+    "typescript",
     "cli",
-    "agent"
+    "coding-agent"
   ],
   "homepage": "https://github.com/kondaurovDev/simdeck",
   "bugs": "https://github.com/kondaurovDev/simdeck/issues",

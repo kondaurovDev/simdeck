@@ -7,7 +7,7 @@ cask "simdeck" do
 
   url "https://github.com/kondaurovDev/simdeck/releases/download/v#{version}/simdeck-#{version}-macos-arm64.tar.gz"
   name "simdeck"
-  desc "Command-line driver for the iOS simulator: tap, type, read the screen, Safari"
+  desc "Command-line driver for iOS simulator apps and web pages"
   homepage "https://github.com/kondaurovDev/simdeck"
 
   livecheck do

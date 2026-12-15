@@ -1,70 +1,84 @@
 # simdeck
 
-Drive the iOS simulator from the command line — tap, swipe, type and read the
-screen — for you, a script, or a coding agent. One native binary, nothing else
-to install: it talks to the simulator through the same private frameworks
-Simulator.app uses.
+Hands and eyes for a coding agent or a script: tap, type and read an app in the
+iOS simulator, a page in its Safari, or a page in desktop Chrome. One native
+binary for the Mac, called from a shell or from TypeScript.
 
 ```sh
-simdeck tree                      # what is on screen: role, #identifier, label, centre
-simdeck tap "Sign in"             # by label, #identifier, or what a field holds
-simdeck type "Привет, café 😀"    # any language, into the focused field
-simdeck key enter
-simdeck wait "Welcome" --timeout 10
-simdeck swipe 220 800 220 300     # scroll
-simdeck tree --json               # for a script
-simdeck shot screen.png --max 1600 --crop "#header"
-simdeck install MyApp.app && simdeck launch com.example.myapp
-simdeck open "myapp://settings"   # iOS's «Open in …?» is answered
-simdeck rotate right              # left | right | upside-down | portrait; taps and the tree follow
-simdeck swipe 220 952 220 500 --edge bottom   # home; --edge left is back
-simdeck button lock               # lock, siri, volume-up, volume-down, home
+simdeck tree                       # what is on screen: role, #identifier, label, centre
+simdeck tap "Sign in"              # by label, #identifier, or what a field holds
+simdeck type "Привет, café 😀"     # any language, into the focused field
+simdeck wait "Welcome"
+simdeck shot screen.png --max 1600
 ```
 
-The simulator around the app:
+## Install
 
 ```sh
-simdeck permission grant camera com.example.myapp   # no prompt; notifications only through one
-simdeck alert accept              # the system prompt on screen (English), or dismiss
-simdeck push com.example.myapp --title "Hi" --body "There"   # or a JSON file
-simdeck location 55.75,37.61      # or route, run <scenario>, list, clear
-simdeck logs com.example.myapp --last 2m --errors   # --follow to stream
-simdeck biometrics enroll && simdeck biometrics match   # Face ID / Touch ID; fail
-simdeck container com.example.myapp   # its data folder on the Mac
-simdeck media photo.png
-simdeck status-bar clean          # 9:41, full bars; clear brings the real one back
-simdeck clone "Copy" --device "iPhone 18"   # boot, shutdown, erase too
+brew install --cask kondaurovDev/tap/simdeck
+npm i -g simdeck-cli               # or as a dev dependency, for the TypeScript API
+curl -fsSL https://raw.githubusercontent.com/kondaurovDev/simdeck/main/install.sh | sh
+```
+
+An Apple silicon Mac with Xcode 27, the only version simdeck is tried on. Nothing
+is added to your app or to the simulator.
+
+## An app in the simulator
+
+```sh
+simdeck install MyApp.app && simdeck launch com.example.myapp
+simdeck open "myapp://settings"    # iOS's «Open in …?» is answered
+simdeck tree --json                # for a script
+simdeck scroll down                # or swipe 220 800 220 300
+simdeck back
+simdeck rotate right               # taps and the tree follow
+simdeck shot header.png --crop "#header"
+```
+
+And the simulator around it:
+
+```sh
+simdeck permission grant camera com.example.myapp
+simdeck alert accept               # the system prompt on screen (English), or dismiss
+simdeck push com.example.myapp --title "Hi" --body "There"
+simdeck location 55.75,37.61
+simdeck logs com.example.myapp --last 2m --errors
+simdeck biometrics enroll && simdeck biometrics match
+simdeck appearance dark
+simdeck status-bar clean           # 9:41, full bars
 ```
 
 `--device <udid|name>` picks the simulator when more than one is booted.
 `simdeck help` lists every command.
 
-A web app in Safari is driven through its DOM instead — by `data-testid`, text
-or CSS, through the simulator's Web Inspector:
+## A web page
+
+Driven through its DOM — by `data-testid`, text or CSS — in the simulator's
+Safari or in a desktop browser (Chrome, Chromium, Brave, Edge) with a profile of
+its own and no window:
 
 ```sh
-simdeck web start http://localhost:3000/ --fresh
-simdeck web tree                  # what is on the page, with the targets to use
+simdeck web start http://localhost:3000/                    # Safari in the simulator
+simdeck web start http://localhost:3000/ --browser chrome   # or a desktop browser
+simdeck web tree                   # what is on the page, with the targets to use
 simdeck web type "#email" "you@example.com"
 simdeck web tap "#submit"
 simdeck web wait "text=Welcome"
+simdeck web shot page.png
 simdeck web stop
 ```
 
-An app's own web view is driven the same way: `simdeck web start --app <bundle-id>`.
-So is a desktop browser on the Mac — Chrome, Chromium, Brave or Edge, one of
-the session's own with no window — for a web app's wide layout:
-`simdeck web start <url> --browser chrome --window 1920x1080`, with a real mouse
-and keyboard (`web click`, `web drag`, `web key shift+down`, `web type`), its tabs and dialogs, light or `--dark`, and a
-profile that keeps a sign-in (`--profile <name>`). [docs/web.md](docs/web.md).
+`web tap` calls the element's `click()`. To check what a person can do, use real
+input, which a covered button does not get: `web tap --touch` in the simulator;
+`web click`, `web drag` and `web key shift+down` in a desktop browser.
 
-Commands run in a background process that keeps the simulators' connections
-warm (a tree read in ~20 ms); it starts on first use and ends when idle.
+An app's own web view is driven the same way: `simdeck web start --app <bundle-id>`.
+Sign-ins, tabs, dialogs, dark pages: [docs/web.md](docs/web.md).
 
 ## From TypeScript
 
-A scenario is a script: the npm package carries the binary and a typed API over it, one
-call a step, for Node's own test runner, vitest or a plain script.
+The npm package carries the binary and a typed API over it. A scenario is a plain
+script, or a test in the runner you already have:
 
 ```ts
 import { page } from "simdeck-cli"
@@ -78,21 +92,29 @@ await web.wait("#undo")
 await web.stop()
 ```
 
-Without `browser` the same page is Safari in the simulator (`touch` in place of `click`).
-`simdeck([...])` runs any other command. [docs/web.md](docs/web.md), «From TypeScript».
+Without `browser` the page is Safari in the simulator, with `touch` in place of
+`click`. `simdeck(["tap", "Sign in"])` runs any other command.
 
-## Install
+## With a coding agent
 
-```sh
-brew install kondaurovDev/tap/simdeck
-npm i -g simdeck-cli
-curl -fsSL https://raw.githubusercontent.com/kondaurovDev/simdeck/main/install.sh | sh
-```
+Let it run `simdeck` and tell it to start with `simdeck help` and `simdeck web help`.
+It reads the screen as text (`tree`, `web tree`), acts by name rather than by
+pixels, and takes a screenshot when the layout is the question. Two agents do not
+share a web session: each Claude Code session gets its own simulator or browser, and
+`SIMDECK_OWNER` names an owner for anything else.
+
+## What it is not
+
+- **Not a test framework.** No runner, no assertions, no recorded traces.
+- **Not for every browser.** Chromium on the desktop and Safari in the simulator;
+  no Firefox, no desktop Safari. For a web page across browsers, use Playwright.
+- **Not for real devices**, Android, or an Intel Mac.
 
 ## Status
 
-Early. Works on Xcode 27 / iOS 27; older toolchains are not tried. What is done
-and what is next: [docs/plan.md](docs/plan.md).
+Early; used on its author's own apps. It drives the simulator through
+Apple's private frameworks, so a new Xcode can break it until it is updated.
+Known gaps and what is next: [docs/plan.md](docs/plan.md).
 
 ## Build
 
