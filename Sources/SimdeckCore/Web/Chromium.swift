@@ -459,12 +459,17 @@ final class ChromiumPage: PageChannel {
     try send("Input.dispatchMouseEvent", ["type": "mouseMoved", "x": point.x, "y": point.y])
   }
 
-  func click(at point: CGPoint) throws {
+  func click(at point: CGPoint, modifiers: Int = 0, count: Int = 1) throws {
     try move(to: point)
-    for (type, buttons) in [("mousePressed", 1), ("mouseReleased", 0)] {
-      try send(
-        "Input.dispatchMouseEvent",
-        ["type": type, "x": point.x, "y": point.y, "button": "left", "buttons": buttons, "clickCount": 1])
+    for press in 1...max(count, 1) {
+      for (type, buttons) in [("mousePressed", 1), ("mouseReleased", 0)] {
+        try send(
+          "Input.dispatchMouseEvent",
+          [
+            "type": type, "x": point.x, "y": point.y, "button": "left", "buttons": buttons, "clickCount": press,
+            "modifiers": modifiers,
+          ])
+      }
     }
   }
 }

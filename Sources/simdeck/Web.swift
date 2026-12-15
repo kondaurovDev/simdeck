@@ -185,11 +185,22 @@ func runWeb(_ arguments: Arguments) throws {
     let point = try page().hover(what, nth: nth)
     emit("the mouse is over \(what) at \(Int(point.x)),\(Int(point.y))")
   case "click":
-    let what = try target(1, "click <target>")
-    let point = try page().click(what, nth: nth)
+    let what = try target(1, "click <target> [--holding shift] [--double]")
+    let point = try page().click(
+      what, nth: nth, holding: arguments.options["--holding"], double: arguments.flags.contains("--double"))
     emit("clicked \(what) at \(Int(point.x)),\(Int(point.y))")
+  case "drag":
+    guard rest.count == 2 else { throw SimdeckError("web drag <from> <to>") }
+    let points = try page().drag(rest[0], to: rest[1], nth: nth)
+    emit(
+      "dragged \(rest[0]) from \(Int(points.from.x)),\(Int(points.from.y)) to \(rest[1]) at \(Int(points.to.x)),\(Int(points.to.y))")
   case "type":
-    guard rest.count == 2 else { throw SimdeckError("web type <target> <text>") }
+    if rest.count == 1 {
+      try page().type(rest[0])
+      emit("typed \(rest[0].debugDescription)")
+      return
+    }
+    guard rest.count == 2 else { throw SimdeckError("web type [<target>] <text>") }
     let value = try page().type(rest[0], rest[1])
     guard value.contains(rest[1]) else {
       throw SimdeckError("typed \(rest[1].debugDescription), \(rest[0]) holds \(value.debugDescription)")
@@ -197,7 +208,7 @@ func runWeb(_ arguments: Arguments) throws {
     if json { return try printJSON(value) }
     emit("typed \(rest[1].debugDescription) into \(rest[0])")
   case "key":
-    let name = try target(1, "key enter|escape|tab")
+    let name = try target(1, "key <key> — enter, escape, tab; in a desktop browser also shift+down, cmd+a, …")
     try page().key(name)
     emit("pressed \(name)")
   case "text":

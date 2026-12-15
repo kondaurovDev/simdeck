@@ -122,7 +122,24 @@ leaves it: what shows on hover stays for the next command, a shot included.
 `web click <target>` presses at the element's centre, so whatever covers it
 takes the click — what `tap --touch` is in the simulator; `tap` stays the
 element's `click()`. `tap --touch` needs the simulator, `hover` and `click` a
-desktop browser.
+desktop browser. `web click --holding shift` holds modifiers through the click
+(`cmd`, `alt`, `ctrl`, joined by `+`), `--double` clicks twice; `web drag <from>
+<to>` presses on one element's centre, carries the mouse to the other's in steps
+and lets go — a range dragged over, a handle moved; a page's HTML drag-and-drop
+(`draggable`) is not started by it.
+
+The keyboard is real there too (`Input.dispatchKeyEvent`): the page gets trusted
+`keydown`, `beforeinput` and `keyup`, as from a hand. `web key <key>` presses any
+key into whatever has the focus, its modifiers held around it — `enter`, `left`,
+`shift+down`, `cmd+a`, a character; the names are `simdeck key`'s, so `delete` is
+⌫ and `forwarddelete` ⌦. `web type <text>` types into the focus, key by key, any
+language; `web type <target> <text>` gives the field the focus with the caret at
+its end first (by `focus()`, not a click) and reads the value back. macOS turns
+an editing key into a command before a field sees it and the protocol does not,
+so each key carries its own (`deleteBackward`, `moveLeftAndModifySelection`,
+`selectAll`; the table is `WebKeys.swift`): a combination missing there reaches
+the page as an event and edits nothing. In the simulator `key` and `type` stay
+the DOM's, as above. Not there: the clipboard (⌘C, ⌘V would be the Mac's own).
 
 Not there: a browser without a window names itself `HeadlessChrome` in its
 user agent. Chromium only: Firefox and desktop Safari speak WebDriver, another

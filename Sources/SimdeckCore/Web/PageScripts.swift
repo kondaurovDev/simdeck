@@ -145,6 +145,19 @@ enum PageScripts {
     return el.value
     """#
 
+  static let focusAtEnd = #"""
+    const el = find(arguments[0])[0]
+    if (!el) return false
+    el.focus()
+    if (typeof el.value === "string") { try { el.setSelectionRange(el.value.length, el.value.length) } catch {} }
+    return true
+    """#
+
+  static let value = #"""
+    const el = find(arguments[0])[0]
+    return el ? (typeof el.value === "string" ? el.value : el.innerText) : null
+    """#
+
   static let key = #"""
     const target = document.activeElement ?? document.body
     for (const type of ["keydown", "keyup"]) {

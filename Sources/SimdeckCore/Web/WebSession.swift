@@ -639,24 +639,59 @@ public final class WebSession {
   }
 
   /// A real click at the element's centre, not its `click()`: whatever covers it takes the
-  /// click.
-  public func click(_ target: String, nth: Int = 0) throws -> CGPoint {
+  /// click. `holding` is the modifiers held meanwhile (`shift`, `cmd+shift`).
+  public func click(_ target: String, nth: Int = 0, holding: String? = nil, double: Bool = false) throws -> CGPoint {
+    let modifiers = try holding.map { try WebSession.modifiers($0) } ?? 0
     let (browser, point) = try mouse(over: target, nth: nth)
-    try browser.click(at: point)
+    try browser.click(at: point, modifiers: modifiers, count: double ? 2 : 1)
     return point
   }
 
-  /// Typed after what the field holds; the value read back.
+  static func modifiers(_ names: String) throws -> Int {
+    try names.split(separator: "+").reduce(0) { bits, name in
+      guard let bit = WebKey.modifierNames[name.lowercased()] else { throw SimdeckError("no modifier \(name)") }
+      return bits | bit
+    }
+  }
+
+  /// The mouse pressed at one element's centre, carried to another's and let go there.
+  public func drag(_ from: String, to: String, nth: Int = 0) throws -> (from: CGPoint, to: CGPoint) {
+    let (browser, start) = try mouse(over: from, nth: nth)
+    guard let centre = try script(PageScripts.centre, [to, 0]) as? [String: Any],
+      let x = (centre["x"] as? NSNumber)?.doubleValue, let y = (centre["y"] as? NSNumber)?.doubleValue
+    else { throw missing(to) }
+    let end = CGPoint(x: x, y: y)
+    try browser.drag(from: start, to: end)
+    return (start, end)
+  }
+
+  /// Typed after what the field holds; the value read back. In a desktop browser the field
+  /// is given the focus with the caret at its end and the text goes in as key presses.
   public func type(_ target: String, _ text: String) throws -> String {
     still()
+    if let browser = page as? ChromiumPage {
+      guard try script(PageScripts.focusAtEnd, [target]) as? Bool == true else { throw missing(target) }
+      try browser.type(text)
+      return (try script(PageScripts.value, [target]) as? String) ?? ""
+    }
     guard let value = try script(PageScripts.type, [target, text]) as? String else { throw missing(target) }
     return value
   }
 
-  /// keydown then keyup on the focused element.
+  /// Key presses into whatever has the focus (a desktop browser).
+  public func type(_ text: String) throws {
+    guard let browser = page as? ChromiumPage else {
+      throw SimdeckError("typing into the focus needs a desktop browser — in the simulator: web type <target> <text>")
+    }
+    try browser.type(text)
+  }
+
+  /// A desktop browser presses the key, modifiers and all; in the simulator it is keydown
+  /// then keyup handed to the focused element, of Enter, Escape and Tab.
   public func key(_ name: String) throws {
+    if let browser = page as? ChromiumPage { return try browser.press(try WebKey.named(name)) }
     guard let known = WebSession.keys.first(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) else {
-      throw SimdeckError("key \(WebSession.keys.joined(separator: "|"))")
+      throw SimdeckError("key \(WebSession.keys.joined(separator: "|")) — more of them in a desktop browser")
     }
     _ = try script(PageScripts.key, [known])
   }
