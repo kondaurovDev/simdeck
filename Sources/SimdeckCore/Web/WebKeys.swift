@@ -110,7 +110,6 @@ extension ChromiumPage {
     if let code = key.code { params["code"] = code }
     if let virtualKey = key.virtualKey {
       params["windowsVirtualKeyCode"] = virtualKey
-      params["nativeVirtualKeyCode"] = virtualKey
     }
     if type != "keyUp" {
       if let text = key.text {

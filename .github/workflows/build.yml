@@ -25,3 +25,14 @@ jobs:
           bin=$(swift build -c release --arch arm64 --show-bin-path)
           "$bin/simdeck" --version
           lipo -info "$bin/simdeck"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # The TypeScript API over the binary just built, against the image's Chrome.
+      - name: The npm package
+        run: |
+          export SIMDECK_BIN="$(swift build -c release --arch arm64 --show-bin-path)/simdeck"
+          cd npm/simdeck
+          npm ci
+          npm run check
+          npm test

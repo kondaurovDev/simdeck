@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>simdeck test page</title>
+<input data-testid="name" value="start" />
+<textarea data-testid="notes"></textarea>
+<button data-testid="covered" style="position: relative">covered</button>
+<div data-testid="cover" style="position: absolute; inset: 0 auto auto 0; width: 100vw; height: 100vh; display: none"></div>
+<div data-testid="from" style="width: 80px; height: 40px; background: #ccd">from</div>
+<div data-testid="to" style="width: 80px; height: 40px; margin: 60px 0 0 200px; background: #dcc">to</div>
+<script>
+  // What a hand did, as the page saw it: a scenario reads `window.seen`.
+  window.seen = []
+  window.dragged = 0
+  for (const type of ["keydown", "mousedown", "click", "dblclick"]) {
+    document.addEventListener(
+      type,
+      (event) =>
+        window.seen.push({
+          type,
+          key: event.key ?? null,
+          shift: event.shiftKey,
+          trusted: event.isTrusted,
+          on: event.target?.dataset?.testid ?? null,
+        }),
+      true,
+    )
+  }
+  document.addEventListener("mousemove", (event) => {
+    if (event.buttons === 1) window.dragged += 1
+  })
+</script>

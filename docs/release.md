@@ -18,7 +18,7 @@ The workflow refuses a lightweight tag. Then:
 4. `simdeck-<version>-macos-arm64.tar.gz` (the binary, license, readme) becomes a GitHub
    release;
 5. `npm/build.mjs` assembles the npm package — a Node launcher with the binary
-   beside it, `"os": ["darwin"]`, `"cpu": ["arm64"]` — and publishes it as `simdeck-cli`
+   beside it and the TypeScript API compiled from `npm/simdeck/src`, `"os": ["darwin"]`, `"cpu": ["arm64"]` — and publishes it as `simdeck-cli`
    (`simdeck` on npm is NativeScript's; the command is still `simdeck`);
 6. `packaging/homebrew/simdeck.cask.rb` is filled with the version and the tarball's
    SHA-256 and pushed to `kondaurovDev/homebrew-tap` as `Casks/simdeck.rb`.

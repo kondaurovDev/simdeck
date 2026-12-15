@@ -97,6 +97,7 @@ jobs:
       - name: npm
         run: |
           npm install -g npm@latest
+          npm ci --prefix npm/simdeck
           node npm/build.mjs "${{ steps.version.outputs.version }}" dist/simdeck
           npm publish npm/dist/simdeck --access public
       - name: Homebrew

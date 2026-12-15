@@ -138,12 +138,33 @@ its end first (by `focus()`, not a click) and reads the value back. macOS turns
 an editing key into a command before a field sees it and the protocol does not,
 so each key carries its own (`deleteBackward`, `moveLeftAndModifySelection`,
 `selectAll`; the table is `WebKeys.swift`): a combination missing there reaches
-the page as an event and edits nothing. In the simulator `key` and `type` stay
+the page as an event and edits nothing. A Windows key code must not go out as
+`nativeVirtualKeyCode`: with it, after a ⇧← Chrome 158 answered every mouse event 5 s
+late. In the simulator `key` and `type` stay
 the DOM's, as above. Not there: the clipboard (⌘C, ⌘V would be the Mac's own).
 
 Not there: a browser without a window names itself `HeadlessChrome` in its
 user agent. Chromium only: Firefox and desktop Safari speak WebDriver, another
 protocol.
+
+## From TypeScript
+
+`simdeck-cli` on npm exports the commands as functions (`npm/simdeck/src`): `page(name?)`
+is a session — `name` a second one, `--as` — and `simdeck(args)` any command. It lives
+beside the binary, not in the projects that use it, so both are one version: garage's copy
+of it (until 2026-12-15) had to follow each new command by hand and read what started out
+of a sentence. A value a script needs comes as `--json`, never out of the words a person
+reads; a command added here gets its function in the same commit, and a refusal is a
+`SimdeckError` with simdeck's own reason.
+
+- `click`, `drag`, `key`, `type` are a hand's, `tap` is the element's `click()`: a check of
+  what a person can do uses the first.
+- It runs the binary shipped beside it; `SIMDECK_BIN` names another (a checkout's build).
+- Each call is a process and a connection of its own (some 30–100 ms): nothing is held
+  between two calls. One process for a whole scenario would change how the package talks to
+  simdeck, not its functions.
+- Its tests (`npm test` in `npm/simdeck`) drive a page in a headless Chrome and are the
+  real check of the keyboard and the mouse.
 
 ## How it is built
 

@@ -2,8 +2,16 @@
   "name": "simdeck-cli",
   "version": "0.0.0-dev",
   "private": true,
-  "description": "Drive the iOS simulator from the command line — tap, type, read the screen, drive Safari — for you, a script or a coding agent. One native binary.",
-  "keywords": ["ios", "simulator", "automation", "accessibility", "safari", "cli", "agent"],
+  "description": "Drive the iOS simulator and a desktop browser from the command line or from TypeScript — tap, type, read the screen, drive a page — for you, a script or a coding agent. One native binary.",
+  "keywords": [
+    "ios",
+    "simulator",
+    "automation",
+    "accessibility",
+    "safari",
+    "cli",
+    "agent"
+  ],
   "homepage": "https://github.com/kondaurovDev/simdeck",
   "bugs": "https://github.com/kondaurovDev/simdeck/issues",
   "license": "MIT",
@@ -13,10 +21,40 @@
     "url": "git+https://github.com/kondaurovDev/simdeck.git",
     "directory": "npm/simdeck"
   },
-  "bin": { "simdeck": "bin/simdeck.js" },
-  "files": ["bin"],
-  "os": ["darwin"],
-  "cpu": ["arm64"],
-  "engines": { "node": ">=18" },
-  "publishConfig": { "access": "public", "provenance": true }
+  "bin": {
+    "simdeck": "bin/simdeck.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.mts",
+      "default": "./lib/index.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "bin",
+    "lib"
+  ],
+  "scripts": {
+    "build": "tsc -p .",
+    "check": "tsc -p . --noEmit && tsc -p test",
+    "test": "node --test test/*.test.mts"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.0",
+    "@types/node": "^24.0.0"
+  },
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "engines": {
+    "node": ">=20.11"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
 }

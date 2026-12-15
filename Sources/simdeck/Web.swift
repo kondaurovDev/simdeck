@@ -4,7 +4,8 @@ import SimdeckCore
 let webUsage = """
   simdeck web — a page driven through its DOM: Safari (or an app's web view) in the simulator, or a desktop browser
 
-    simdeck web start [url] [--fresh]    take the tab on screen (send it to url); --fresh clears cookies and storage
+    simdeck web start [url] [--fresh]    take the tab on screen (send it to url); --fresh clears cookies and storage;
+                                       --json: what started, for a script
     simdeck web start --app <bundle-id>  the web view that app shows (isInspectable = true); the rest is the same
     simdeck web start <url> --browser chrome   a desktop browser of the session's own, no window: chrome, chromium,
                                          brave, edge or a path; --window 1440x900[@2] its viewport, --show a window,
@@ -102,6 +103,10 @@ func runWeb(_ arguments: Arguments) throws {
       let started = try WebSession.start(
         url: url, browser: browser, options: options, fresh: arguments.flags.contains("--fresh"))
       let window = started.window
+      if json {
+        return try printJSON(
+          Started(browser: started.browser, udid: nil, reused: started.reused, width: window.width, height: window.height))
+      }
       var said = ["a \(started.browser) session"]
       if started.reused { said.append("the one running") }
       said.append("\(window.width)×\(window.height)\(window.scale == 1 ? "" : " @\(window.scale)")")
@@ -119,6 +124,9 @@ func runWeb(_ arguments: Arguments) throws {
     let started = try WebSession.start(
       url: url, device: arguments.options["--device"], fresh: arguments.flags.contains("--fresh"),
       app: arguments.options["--app"])
+    if json {
+      return try printJSON(Started(browser: nil, udid: started.udid, reused: started.reused, width: nil, height: nil))
+    }
     if let app = arguments.options["--app"] {
       emit("a web view session in \(app) on \(started.udid)\(url.map { ", at \($0)" } ?? "")")
       return
@@ -256,6 +264,15 @@ func runWeb(_ arguments: Arguments) throws {
   default:
     throw SimdeckError("no web command \(command) — simdeck web help")
   }
+}
+
+/// `web start --json`: a desktop browser by its name and viewport, a simulator by its UDID.
+struct Started: Encodable {
+  let browser: String?
+  let udid: String?
+  let reused: Bool
+  let width: Int?
+  let height: Int?
 }
 
 func describe(_ node: WebSession.Node) -> String {

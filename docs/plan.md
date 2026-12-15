@@ -82,6 +82,9 @@ In order of use:
 
 ## Done
 
+- 2026-12-15: in a desktop browser — real keys and typing (`web key`, `web type`),
+  `web click --holding` and `--double`, `web drag`; the TypeScript API in the npm
+  package ([web.md](web.md), «From TypeScript»).
 - 2026-12-08: in a desktop browser — `--dark`, `--profile <name>` (a profile
   kept between sessions), `web tabs` / `web tab`, a dialog answered by the
   command that raises it (`--dialog`), a local file or a refused address by

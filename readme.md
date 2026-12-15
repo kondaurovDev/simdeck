@@ -55,11 +55,31 @@ An app's own web view is driven the same way: `simdeck web start --app <bundle-i
 So is a desktop browser on the Mac — Chrome, Chromium, Brave or Edge, one of
 the session's own with no window — for a web app's wide layout:
 `simdeck web start <url> --browser chrome --window 1920x1080`, with a real mouse
-(`web hover`, `web click`), its tabs and dialogs, light or `--dark`, and a
+and keyboard (`web click`, `web drag`, `web key shift+down`, `web type`), its tabs and dialogs, light or `--dark`, and a
 profile that keeps a sign-in (`--profile <name>`). [docs/web.md](docs/web.md).
 
 Commands run in a background process that keeps the simulators' connections
 warm (a tree read in ~20 ms); it starts on first use and ends when idle.
+
+## From TypeScript
+
+A scenario is a script: the npm package carries the binary and a typed API over it, one
+call a step, for Node's own test runner, vitest or a plain script.
+
+```ts
+import { page } from "simdeck-cli"
+
+const web = page()
+await web.start("http://localhost:3000/", { browser: "chrome", window: "1440x900" })
+await web.click("#row-1")
+await web.key("shift+down")
+await web.click("#delete")
+await web.wait("#undo")
+await web.stop()
+```
+
+Without `browser` the same page is Safari in the simulator (`touch` in place of `click`).
+`simdeck([...])` runs any other command. [docs/web.md](docs/web.md), «From TypeScript».
 
 ## Install
 
@@ -78,6 +98,7 @@ and what is next: [docs/plan.md](docs/plan.md).
 
 ```sh
 swift build -c release    # .build/release/simdeck
+cd npm/simdeck && npm ci && SIMDECK_BIN=../../.build/release/simdeck npm test    # the TypeScript API, in Chrome
 ```
 
 An Apple silicon Mac, Xcode installed (`xcode-select -p` names the one used).

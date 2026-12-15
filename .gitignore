@@ -5,3 +5,5 @@
 npm/dist/
 dist/
 .vscode/
+node_modules/
+npm/simdeck/lib/
