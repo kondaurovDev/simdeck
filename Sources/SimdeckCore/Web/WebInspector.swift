@@ -198,7 +198,7 @@ final class WebInspector {
   private func applicationKey() throws -> String {
     if let appKey { return appKey }
     if app == nil { _ = try? Shell.run("/usr/bin/xcrun", ["simctl", "launch", udid, WebInspector.safariBundle]) }
-    try pump(for: 15) { _ in self.appKey != nil }
+    try pump(for: 30) { _ in self.appKey != nil }
     if let appKey { return appKey }
     guard let app else { throw SimdeckError("Safari did not connect to the Web Inspector") }
     throw SimdeckError(

@@ -41,7 +41,7 @@
   "scripts": {
     "build": "tsc -p .",
     "check": "tsc -p . --noEmit && tsc -p test",
-    "test": "node --test test/*.test.mts"
+    "test": "node --test --test-concurrency=1 test/*.test.mts"
   },
   "devDependencies": {
     "typescript": "^5.9.0",

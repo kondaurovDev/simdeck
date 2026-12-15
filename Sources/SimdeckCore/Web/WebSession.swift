@@ -140,13 +140,18 @@ public final class WebSession {
   public static func hold(udid: String, stateFile: String, idle: TimeInterval) -> Never {
     let started = Date()
     let pid = getpid()
+    let file = URL(fileURLWithPath: stateFile)
+    var abandoned = false
+    // A lost connection ends the holder alone: the session's next command starts another.
+    // A session left by its script or idle too long ends with it, its file too.
     func wanted() -> Bool {
-      let file = URL(fileURLWithPath: stateFile)
       guard let state = readState(file) else { return Date().timeIntervalSince(started) < 60 }
       let modified =
         (try? FileManager.default.attributesOfItem(atPath: stateFile)[.modificationDate] as? Date)
         ?? .distantPast
-      return state.holder == pid && !state.abandoned(since: modified)
+      guard state.holder == pid else { return false }
+      abandoned = state.abandoned(since: modified)
+      return !abandoned
     }
     do {
       let socket = try UnixSocket(path: WebInspector.socketPath(udid))
@@ -156,6 +161,7 @@ public final class WebSession {
         _ = try socket.readFrame(until: Date().addingTimeInterval(2))
       }
     } catch {}
+    if abandoned { try? FileManager.default.removeItem(at: file) }
     exit(0)
   }
 
@@ -202,6 +208,9 @@ public final class WebSession {
       let udid = try freeDevice(pick).udid
       let app = try bundle.map { try WebInspector.App.launch($0, on: udid) }
       stop()
+      // Safari up before the inspector is asked for it: on a simulator just booted its first
+      // launch outlasted the wait, and each failed try restarts webinspectord (2026-12-15).
+      if app == nil { _ = try? Shell.run("/usr/bin/xcrun", ["simctl", "launch", udid, WebInspector.safariBundle]) }
       let holder = try spawnHolder(udid)
       var kept = false
       defer { if !kept { release(holder) } }

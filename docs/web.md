@@ -169,7 +169,8 @@ reads; a command added here gets its function in the same commit, and a refusal 
 - Each call is a process and a connection of its own (some 30–100 ms): nothing is held
   between two calls. One process for a whole scenario would change how the package talks to
   simdeck, not its functions.
-- Its tests (`npm test` in `npm/simdeck`) drive a page in a headless Chrome and are the
+- Its tests (`npm test` in `npm/simdeck`, one file at a time: a Safari session and the
+  simulator's own tests would share the booted iPhone) drive a page in a headless Chrome and are the
   real check of the keyboard and the mouse.
 
 ## How it is built
@@ -279,7 +280,11 @@ one nobody holds (`--device` narrows it by name or UDID); with every booted one
 taken it names a spare to boot. `stop` ends only the caller's session. A session
 not used for 15 minutes (its file's time is its last command) gives its
 simulator up; one started with `--while <pid>` ends within seconds of that process,
-killed or not. Starts in the simulator take turns (`start.lock`): two at once would find
+killed or not, and its file with it. A holder whose connection broke ends alone: the
+session's next command starts another. Safari is launched before the inspector is asked
+for it, and its first connection is waited for 30 s: on a simulator just booted, Safari's
+first launch took some 19 s, outlasted the old 15, and each failed try ended
+webinspectord, which launchd brings back no sooner than 10 s (2026-12-15). Starts in the simulator take turns (`start.lock`): two at once would find
 the same one free. Two checks at once are two simulators: one Safari's tabs share its
 cookies and storage.
 

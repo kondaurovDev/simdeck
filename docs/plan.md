@@ -82,6 +82,10 @@ In order of use:
 
 ## Done
 
+- 2026-12-15: 0.6.1 — `web start` on a simulator just booted connects at the first try
+  (Safari launched first, its connection waited for 30 s), and a Safari session left by its
+  script removes its own file — checked on an iPad Pro booted afresh twice and an iPhone 18
+  Pro Max, iOS 27.2.
 - 2026-12-15: the simulator's commands as typed functions (`simulator()`), each `page()` a
   session of its own that ends with its process (`web start --while <pid>`), `scroll
   on|back`, `alert --json`, `shot` and `web shot` without a file (the temporary folder,

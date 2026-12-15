@@ -1,5 +1,5 @@
-// The simulator through the package, in iOS's own Settings: needs one booted (the first is
-// taken), and is skipped without.
+// The simulator through the package, in iOS's own Settings: needs one booted (an iPhone
+// first), and is skipped without.
 import * as assert from "node:assert/strict"
 import { statSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -9,7 +9,9 @@ import { after, before, describe, test } from "node:test"
 import { devices, simulator, SimdeckError, type Element } from "../src/index.mts"
 
 const SETTINGS = "com.apple.Preferences"
-const booted = (await devices().catch(() => [])).find((device) => device.state === "Booted")
+const up = (await devices().catch(() => [])).filter((device) => device.state === "Booted")
+// Settings is a list on a phone and two columns on an iPad: the steps are a phone's.
+const booted = up.find((device) => /iPhone/.test(device.name)) ?? up[0]
 const phone = simulator(booted?.udid)
 
 const all = (element: Element): Element[] => [element, ...element.children.flatMap(all)]
