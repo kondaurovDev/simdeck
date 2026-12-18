@@ -15,7 +15,9 @@ Shortcuts' search, iOS's «Open in …?» prompt read and cancelled.
   (`discoverRemoteElements`) — slow, and flat. Climbing from a hit element to
   the page's root does not work: its platform element answers no
   `accessibilityParent`. A page is better driven through Safari's Web Inspector
-  (`simdeck web`) than through accessibility.
+  (`simdeck web`) than through accessibility. Safari's tree ends with a note that
+  says so (`note` in `--json`): its bars alone were taken for a broken tree
+  (2026-12-18). An app's web view gets no note — nothing in its tree marks it.
 - _Fixed 2026-11-28:_ Safari on an iPad (a scene beside a hidden window) gave no
   tree at all — `frontmostApplicationWithDisplayId:` answers nothing for it. The
   app is now read by the pid of the element at the screen's centre

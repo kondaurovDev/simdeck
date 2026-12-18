@@ -14,6 +14,8 @@ export type Element = {
   identifier?: string
   frame: Frame
   children: Element[]
+  /** On the root, when the screen holds what the tree cannot show (Safari's page). */
+  note?: string
 }
 
 /** `#identifier`, a label, or what a field holds; a point; an element read earlier. */

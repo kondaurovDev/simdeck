@@ -55,7 +55,8 @@ simdeck status-bar clean           # 9:41, full bars
 
 Driven through its DOM — by `data-testid`, text or CSS — in the simulator's
 Safari or in a desktop browser (Chrome, Chromium, Brave, Edge) with a profile of
-its own and no window:
+its own and no window. `simdeck tree` on Safari shows the browser's bars only, and
+says so: the page is read with `simdeck web tree`.
 
 ```sh
 simdeck web start http://localhost:3000/                    # Safari in the simulator

@@ -135,9 +135,10 @@ func run(_ arguments: Arguments) throws {
     if json { return try printJSON(screen) }
     emit("\(simulator.name): \(Int(screen.width))×\(Int(screen.height)) pt @\(Int(screen.scale))x, \(screen.orientation)")
   case "tree":
-    let root = try Accessibility.frontmost(simulator)
+    let root = try Accessibility.frontmost(simulator).notingThePage()
     if json { return try printJSON(root) }
     printTree(root)
+    if let note = root.note { emit("(\(note))") }
   case "at":
     guard let at = point(rest) else { throw SimdeckError("at <x> <y>") }
     let element = try Accessibility.element(at: at, in: simulator)

@@ -9,6 +9,8 @@ public struct Element: Codable {
   public var identifier: String?
   public var frame: Frame
   public var children: [Element]
+  /// Said on the root when the screen holds what this tree cannot show.
+  public var note: String? = nil
 
   public struct Frame: Codable {
     public var x: Double
@@ -24,6 +26,15 @@ public struct Element: Codable {
   public var text: String { label.flatMap { $0.isEmpty ? nil : $0 } ?? (isField ? value ?? "" : "") }
 
   public func flattened() -> [Element] { [self] + children.flatMap { $0.flattened() } }
+
+  /// Safari's page is drawn by a process of its own (WebContent) that the app's tree does not
+  /// reach: the tree shows the browser's bars only, and says where the page is read.
+  public func notingThePage() -> Element {
+    guard role == "Application", label == "Safari" else { return self }
+    var noted = self
+    noted.note = "the page is not in this tree: simdeck web tree reads it"
+    return noted
+  }
 }
 
 /// Reads the tree through AccessibilityPlatformTranslation, which turns the simulator's
